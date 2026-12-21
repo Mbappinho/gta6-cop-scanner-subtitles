@@ -12,7 +12,7 @@ struct ViceHookApi {
     using UnloadFn = void (*)();
 
     using FnGetGameBase = uint64_t (*)();
-    using FnGetGameBuildName = const char* (*)();
+    using FnGetGameBuildName = int (*)(char* buf, int buf_size);
     using FnPatternFind = uint64_t (*)(const char* pattern, int32_t* out_count);
     using FnHudSubtitle = uint32_t (*)(const char* text, int32_t duration_ms);
     using FnHudSubtitleClear = int (*)(uint32_t handle);
@@ -20,7 +20,7 @@ struct ViceHookApi {
     using FnScriptRegister = void (*)(HMODULE module, ScriptFn fn);
     using FnScriptUnregister = void (*)(HMODULE module);
     using FnScriptWait = void (*)(uint32_t ms);
-    using FnUnloadHandlerRegister = void (*)(UnloadFn fn);
+    using FnUnloadHandlerRegister = void (*)(HMODULE module, UnloadFn fn);
     using FnLogLine = void (*)(const char* msg);
     using FnNativeInit = void (*)(uint64_t hash);
     using FnNativePush64 = void (*)(uint64_t val);

@@ -139,10 +139,13 @@ void script_main() {
 
     {
         char buf[128];
-        const char* build_name = g_vh.getGameBuildName ? g_vh.getGameBuildName() : "unknown";
+        char build_buf[64] = "unknown";
+        if (g_vh.getGameBuildName) {
+            g_vh.getGameBuildName(build_buf, static_cast<int>(sizeof(build_buf)));
+        }
         std::snprintf(buf, sizeof(buf), "game base=0x%llX build=%s",
                       static_cast<unsigned long long>(game_base),
-                      build_name ? build_name : "unknown");
+                      build_buf);
         write_log(buf);
     }
 
@@ -290,7 +293,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {
         g_unloaded.store(false, std::memory_order_release);
         if (g_vh.load()) {
             if (g_vh.unloadHandlerRegister) {
-                g_vh.unloadHandlerRegister(&on_unload);
+                g_vh.unloadHandlerRegister(hModule, &on_unload);
             }
             g_vh.scriptRegister(hModule, &script_main);
         }
