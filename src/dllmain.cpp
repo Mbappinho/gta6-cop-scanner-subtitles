@@ -111,6 +111,7 @@ struct AppendedDetail {
     uint32_t delay_ms = 0;
     std::string voice_name;
     std::string phrase_str;
+    std::string english_text;
 };
 
 struct PendingSentence {
@@ -118,6 +119,16 @@ struct PendingSentence {
     std::vector<AppendedDetail> appended;
     uint64_t last_seen_ms = 0;
 };
+
+std::string join_english_text(const std::vector<AppendedDetail>& appended) {
+    std::string out;
+    for (const auto& d : appended) {
+        if (d.english_text.empty()) continue;
+        if (!out.empty()) out.push_back(' ');
+        out += d.english_text;
+    }
+    return out;
+}
 
 void on_unload() {
     if (g_unloaded.exchange(true)) return;
@@ -138,7 +149,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.1.1 (Milestone 1 probe); ini=" + ini_path.string());
+    write_log("startup v0.1.2 (Milestone 1 dumper); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -210,10 +221,12 @@ void script_main() {
 
     copsub::SubtitleController subtitles(cfg, std::move(backend));
     std::unordered_map<uintptr_t, PendingSentence> active_sentences;
+    std::unordered_map<uint64_t, std::string> sound_strings;
     std::unordered_map<uint32_t, std::string> ctx_strings;
     std::vector<copsub::ScannerEvent> events;
     events.reserve(128);
     uint64_t last_prune_ms = GetTickCount64();
+    bool dumped_table = false;
 
     while (!g_stopping.load(std::memory_order_relaxed)) {
         const uint64_t now_ms = GetTickCount64();
@@ -227,6 +240,9 @@ void script_main() {
 
         for (const auto& ev : events) {
             if (ev.kind == copsub::ScannerEventKind::SpeechContextResolved) {
+                if (ev.sound_hash != 0 && ev.text_a[0] != '\0') {
+                    sound_strings[ev.sound_hash] = ev.text_a;
+                }
                 if (ev.ctx_hash != 0 && ev.text_a[0] != '\0') {
                     ctx_strings[ev.ctx_hash] = ev.text_a;
                 }
@@ -256,6 +272,10 @@ void script_main() {
                 d.delay_ms = ev.delay_ms;
                 d.voice_name = ev.text_b;
                 d.phrase_str = ev.text_a;
+                const auto sit = sound_strings.find(ev.sound_hash);
+                if (sit != sound_strings.end()) {
+                    d.english_text = sit->second;
+                }
                 entry.appended.push_back(std::move(d));
                 if (cfg.debug_log) {
                     std::ostringstream ss;
@@ -277,7 +297,6 @@ void script_main() {
                     active_sentences.erase(it);
                 }
 
-                // Skip radio beep / squelch SFX (no resolved or appended speech phrases)
                 if (phrases.empty() && appended.empty()) {
                     continue;
                 }
@@ -291,22 +310,22 @@ void script_main() {
                     role_voice = phrases.front().voice_hash;
                 }
 
+                const std::string en_full = join_english_text(appended);
+
                 if (cfg.debug_log) {
                     std::ostringstream ss;
                     ss << "PLAY sentence=0x" << std::hex << std::uppercase << ev.sentence
                        << std::dec << " prev=" << ev.prev_state << " new=" << ev.new_state
                        << " slot=" << ev.slot
                        << " voice=" << copsub::ScannerDictionary::format_hex(role_voice)
-                       << "(\"" << voice_name << "\") phrases=[";
+                       << "(\"" << voice_name << "\")"
+                       << " EN=\"" << en_full << "\""
+                       << " phrases=[";
                     for (size_t i = 0; i < phrases.size(); ++i) {
                         if (i > 0) ss << ", ";
                         const auto& p = phrases[i];
-                        ss << "{ctx=" << copsub::ScannerDictionary::format_hex(p.context_hash);
-                        const auto sit = ctx_strings.find(p.context_hash);
-                        if (sit != ctx_strings.end()) {
-                            ss << "(\"" << sit->second << "\")";
-                        }
-                        ss << " cat=" << copsub::ScannerDictionary::format_hex(p.category)
+                        ss << "{ctx=" << copsub::ScannerDictionary::format_hex(p.context_hash)
+                           << " cat=" << copsub::ScannerDictionary::format_hex(p.category)
                            << " f4c=" << copsub::ScannerDictionary::format_hex(p.flags) << "}";
                     }
                     ss << "]";
@@ -340,10 +359,11 @@ void script_main() {
                         write_log(ss.str());
                     }
                     if (cfg.debug_show_unmapped && (!phrases.empty() || !appended.empty())) {
-                        std::string label;
-                        if (!appended.empty() && !appended.front().phrase_str.empty()) {
+                        std::string label = en_full;
+                        if (label.empty() && !appended.empty() && !appended.front().phrase_str.empty()) {
                             label = appended.front().phrase_str;
-                        } else if (!phrases.empty()) {
+                        }
+                        if (label.empty() && !phrases.empty()) {
                             const uint32_t first_ctx = phrases.front().context_hash;
                             const auto sit = ctx_strings.find(first_ctx);
                             if (sit != ctx_strings.end() && !sit->second.empty()) {
@@ -361,6 +381,23 @@ void script_main() {
                 if (cfg.debug_log) {
                     write_log("CANCEL_ALL_REPORTS");
                 }
+            }
+        }
+
+        // One-shot dump of the full in-memory SpeechScanner English transcript table
+        if (cfg.debug_log && !dumped_table && copsub::ScannerHooks::has_speech_table()) {
+            dumped_table = true;
+            const auto dump_path = g_plugin_dir / L"speech-scanner-dump.json";
+            size_t n_entries = 0;
+            size_t n_variants = 0;
+            if (copsub::ScannerHooks::dump_speech_table_to_file(dump_path, &n_entries, &n_variants)) {
+                char buf[160];
+                std::snprintf(buf, sizeof(buf),
+                              "dumped speech-scanner-dump.json: entries=%zu variants=%zu",
+                              n_entries, n_variants);
+                write_log(buf);
+            } else {
+                write_log("ERROR: failed to dump speech-scanner-dump.json");
             }
         }
 

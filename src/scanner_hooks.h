@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -29,8 +30,8 @@ struct ScannerEvent {
     uint32_t delay_ms = 0;
     uint32_t table_cap = 0;
     uint64_t timestamp_ms = 0;
-    char text_a[96]{};  // resolved context/phrase string
-    char text_b[64]{};  // voice name string
+    char text_a[256]{};  // resolved context/phrase string
+    char text_b[64]{};   // voice name string
 };
 
 struct HookInstallReport {
@@ -62,6 +63,11 @@ public:
     // Moves all queued events into out (zero allocation inside detour callbacks).
     static void drain_events(std::vector<ScannerEvent>& out);
     static uint32_t take_dropped_count();
+
+    static bool has_speech_table();
+    static bool dump_speech_table_to_file(const std::filesystem::path& out_path,
+                                          size_t* out_entries = nullptr,
+                                          size_t* out_variants = nullptr);
 };
 
 }  // namespace copsub

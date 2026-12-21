@@ -5,7 +5,9 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <fstream>
 #include <mutex>
+#include <string_view>
 
 #include "../third_party/minhook/include/MinHook.h"
 #include "vicehook_api.h"
@@ -100,6 +102,7 @@ void* g_target_resolve_speech_ctx = nullptr;
 void* g_target_append_phrase = nullptr;
 bool g_mh_initialized = false;
 std::atomic<bool> g_hooks_active{false};
+std::atomic<uintptr_t> g_speech_table_ptr{0};
 
 // Pure POD / SEH-only readers (no C++ objects with destructors in SEH frames)
 bool safe_read_cstr(const char* src, char* out, size_t out_cap) noexcept {
@@ -131,12 +134,10 @@ bool safe_read_at_string(const void* at_str, char* out, size_t out_cap) noexcept
         const char* src = nullptr;
         size_t len = 0;
         if ((tag & 0x80u) != 0) {
-            // SSO inline string
             src = reinterpret_cast<const char*>(base);
             len = static_cast<size_t>(tag & 0x7Fu);
             if (len > 15) len = 15;
         } else {
-            // Heap-backed string
             src = *reinterpret_cast<const char* const*>(base);
             len = static_cast<size_t>(*reinterpret_cast<const uint16_t*>(base + 0x08));
         }
@@ -215,14 +216,70 @@ bool safe_read_sentence_fields(void* sentence, uint32_t* out_state, uint32_t* ou
     }
 }
 
-bool safe_read_table_cap(void* table, uint32_t* out_cap) noexcept {
+bool safe_read_table_header(uintptr_t table_ptr,
+                            uint32_t* out_cap,
+                            uintptr_t* out_entries) noexcept {
+    *out_cap = 0;
+    *out_entries = 0;
+    if (table_ptr == 0) return false;
     __try {
-        if (table == nullptr) return false;
-        const auto* inner = *reinterpret_cast<const uint8_t* const*>(table);
+        const auto* inner = *reinterpret_cast<const uint8_t* const*>(table_ptr);
         if (inner == nullptr) return false;
         *out_cap = *reinterpret_cast<const uint32_t*>(inner + 0x10);
+        *out_entries = reinterpret_cast<uintptr_t>(
+            *reinterpret_cast<const uint8_t* const*>(inner + 0x18));
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_cap = 0;
+        *out_entries = 0;
+        return false;
+    }
+}
+
+bool safe_read_table_entry(uintptr_t entry_ptr,
+                           uint32_t* out_key_hash,
+                           char* out_name,
+                           size_t name_cap,
+                           uintptr_t* out_variants,
+                           uint16_t* out_variant_count) noexcept {
+    *out_key_hash = 0;
+    *out_variants = 0;
+    *out_variant_count = 0;
+    if (name_cap > 0) out_name[0] = '\0';
+    if (entry_ptr == 0) return false;
+    __try {
+        const auto* e = reinterpret_cast<const uint8_t*>(entry_ptr);
+        *out_key_hash = *reinterpret_cast<const uint32_t*>(e + 0x00);
+        if (*out_key_hash == 0) return true;
+        safe_read_at_string(e + 0x10, out_name, name_cap);
+        *out_variants = reinterpret_cast<uintptr_t>(
+            *reinterpret_cast<const uint8_t* const*>(e + 0x20));
+        *out_variant_count = *reinterpret_cast<const uint16_t*>(e + 0x28);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_key_hash = 0;
+        *out_variants = 0;
+        *out_variant_count = 0;
+        if (name_cap > 0) out_name[0] = '\0';
+        return false;
+    }
+}
+
+bool safe_read_variant_header(uintptr_t variant_ptr,
+                              uintptr_t* out_tokens,
+                              uint16_t* out_token_count) noexcept {
+    *out_tokens = 0;
+    *out_token_count = 0;
+    if (variant_ptr == 0) return false;
+    __try {
+        const auto* v = reinterpret_cast<const uint8_t*>(variant_ptr);
+        *out_tokens = reinterpret_cast<uintptr_t>(
+            *reinterpret_cast<const uint8_t* const*>(v + 0x00));
+        *out_token_count = *reinterpret_cast<const uint16_t*>(v + 0x08);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_tokens = 0;
+        *out_token_count = 0;
         return false;
     }
 }
@@ -248,6 +305,31 @@ bool safe_read_voice_info(void* sentence,
     }
 }
 
+void write_json_string(std::ostream& out, std::string_view sv) {
+    out.put('"');
+    for (unsigned char c : sv) {
+        switch (c) {
+            case '"': out << "\\\""; break;
+            case '\\': out << "\\\\"; break;
+            case '\b': out << "\\b"; break;
+            case '\f': out << "\\f"; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (c < 0x20u) {
+                    char esc[8];
+                    std::snprintf(esc, sizeof(esc), "\\u%04X", c);
+                    out << esc;
+                } else {
+                    out.put(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    out.put('"');
+}
+
 bool __fastcall hook_resolve_phrase(void* sentence, void* phrase_node, uint32_t* voice_id) {
     uint32_t vid = 0, f18 = 0, f4c = 0, ctx_hash = 0, ctx_cat = 0;
     const bool read_ok =
@@ -257,7 +339,6 @@ bool __fastcall hook_resolve_phrase(void* sentence, void* phrase_node, uint32_t*
     const bool result = g_orig_resolve_phrase(sentence, phrase_node, voice_id);
 
     if (read_ok && result) {
-        // Also re-read *voice_id after resolution in case the callee updated it
         uint32_t post_vid = vid;
         if (safe_read_u32(voice_id, &post_vid) && post_vid != 0) {
             vid = post_vid;
@@ -320,8 +401,14 @@ bool __fastcall hook_resolve_speech_ctx(void* table,
     uint32_t ctx_hash = 0;
     uint32_t table_cap = 0;
     if (active) {
+        if (table != nullptr && g_speech_table_ptr.load(std::memory_order_relaxed) == 0) {
+            uintptr_t expected = 0;
+            g_speech_table_ptr.compare_exchange_strong(
+                expected, reinterpret_cast<uintptr_t>(table), std::memory_order_release);
+        }
         safe_read_u32(static_cast<const uint32_t*>(query_ctx), &ctx_hash);
-        safe_read_table_cap(table, &table_cap);
+        uintptr_t unused_entries = 0;
+        safe_read_table_header(reinterpret_cast<uintptr_t>(table), &table_cap, &unused_entries);
     }
 
     const bool ok = g_orig_resolve_speech_ctx(table, out_sound_hash, out_at_string, query_ctx);
@@ -382,6 +469,7 @@ void remove_one(void*& target, void** orig_ptr) {
 HookInstallReport ScannerHooks::install(uintptr_t game_base) {
     HookInstallReport report{};
     g_ring.reset();
+    g_speech_table_ptr.store(0, std::memory_order_release);
 
     if (!g_mh_initialized) {
         const MH_STATUS st = MH_Initialize();
@@ -485,6 +573,8 @@ void ScannerHooks::uninstall() {
     remove_one(g_target_resolve_speech_ctx, reinterpret_cast<void**>(&g_orig_resolve_speech_ctx));
     remove_one(g_target_append_phrase, reinterpret_cast<void**>(&g_orig_append_phrase));
 
+    g_speech_table_ptr.store(0, std::memory_order_release);
+
     if (g_mh_initialized) {
         MH_Uninitialize();
         g_mh_initialized = false;
@@ -497,6 +587,99 @@ void ScannerHooks::drain_events(std::vector<ScannerEvent>& out) {
 
 uint32_t ScannerHooks::take_dropped_count() {
     return g_ring.take_dropped();
+}
+
+bool ScannerHooks::has_speech_table() {
+    return g_speech_table_ptr.load(std::memory_order_acquire) != 0;
+}
+
+bool ScannerHooks::dump_speech_table_to_file(const std::filesystem::path& out_path,
+                                             size_t* out_entries,
+                                             size_t* out_variants) {
+    if (out_entries) *out_entries = 0;
+    if (out_variants) *out_variants = 0;
+
+    const uintptr_t table_ptr = g_speech_table_ptr.load(std::memory_order_acquire);
+    if (table_ptr == 0) return false;
+
+    uint32_t cap = 0;
+    uintptr_t entries_ptr = 0;
+    if (!safe_read_table_header(table_ptr, &cap, &entries_ptr) || cap == 0 || entries_ptr == 0) {
+        return false;
+    }
+    if (cap > 16384) cap = 16384;
+
+    std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+
+    out << "{\n  \"schema\": \"speech-scanner-dump.v1\",\n  \"capacity\": " << cap
+        << ",\n  \"entries\": [\n";
+
+    size_t entry_count = 0;
+    size_t variant_total = 0;
+    char name_buf[256]{};
+    char tok_buf[256]{};
+
+    for (uint32_t i = 0; i < cap; ++i) {
+        uint32_t key_hash = 0;
+        uintptr_t variants_ptr = 0;
+        uint16_t variant_count = 0;
+        if (!safe_read_table_entry(entries_ptr + static_cast<size_t>(i) * 0x48,
+                                   &key_hash, name_buf, sizeof(name_buf),
+                                   &variants_ptr, &variant_count)) {
+            continue;
+        }
+        if (key_hash == 0) continue;
+
+        if (entry_count > 0) out << ",\n";
+        ++entry_count;
+
+        char key_hex[16];
+        std::snprintf(key_hex, sizeof(key_hex), "0x%08X", key_hash);
+
+        out << "    {\"key_hash\": ";
+        write_json_string(out, key_hex);
+        out << ", \"name\": ";
+        write_json_string(out, name_buf);
+        out << ", \"variants\": [";
+
+        if (variants_ptr != 0 && variant_count > 0) {
+            const uint32_t vlim = variant_count > 512 ? 512 : variant_count;
+            size_t emitted_v = 0;
+            for (uint32_t j = 0; j < vlim; ++j) {
+                uintptr_t tokens_ptr = 0;
+                uint16_t token_count = 0;
+                if (!safe_read_variant_header(variants_ptr + static_cast<size_t>(j) * 0x20,
+                                              &tokens_ptr, &token_count)) {
+                    continue;
+                }
+                if (emitted_v > 0) out << ", ";
+                ++emitted_v;
+                ++variant_total;
+
+                out << "[";
+                if (tokens_ptr != 0 && token_count > 0) {
+                    const uint32_t tlim = token_count > 64 ? 64 : token_count;
+                    for (uint32_t k = 0; k < tlim; ++k) {
+                        if (k > 0) out << ", ";
+                        safe_read_at_string(
+                            reinterpret_cast<const void*>(tokens_ptr + static_cast<size_t>(k) * 0x10),
+                            tok_buf, sizeof(tok_buf));
+                        write_json_string(out, tok_buf);
+                    }
+                }
+                out << "]";
+            }
+        }
+        out << "]}";
+    }
+
+    out << "\n  ]\n}\n";
+    out.flush();
+
+    if (out_entries) *out_entries = entry_count;
+    if (out_variants) *out_variants = variant_total;
+    return out.good();
 }
 
 }  // namespace copsub
