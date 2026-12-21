@@ -50,10 +50,7 @@ void SubtitleController::display_now(const std::string& sanitized, uint64_t now_
     }
 }
 
-void SubtitleController::submit(std::string text_utf8, uint64_t now_ms) {
-    const std::string sanitized = sanitize_subtitle_utf8(text_utf8);
-    if (sanitized.empty()) return;
-
+void SubtitleController::submit_immediate_sanitized(const std::string& sanitized, uint64_t now_ms) {
     if (is_official_busy()) {
         // Defer instead of overwriting official mission/cutscene dialogue
         if (active_handle_ != 0 &&
@@ -71,6 +68,29 @@ void SubtitleController::submit(std::string text_utf8, uint64_t now_ms) {
     display_now(sanitized, now_ms);
 }
 
+void SubtitleController::submit(std::string text_utf8, uint64_t now_ms) {
+    submit_delayed(std::move(text_utf8), 0, now_ms);
+}
+
+void SubtitleController::submit_delayed(std::string text_utf8, uint32_t delay_ms, uint64_t now_ms) {
+    const std::string sanitized = sanitize_subtitle_utf8(text_utf8);
+    if (sanitized.empty()) return;
+
+    if (delay_ms == 0) {
+        submit_immediate_sanitized(sanitized, now_ms);
+        return;
+    }
+
+    const uint32_t clamped_delay = std::min<uint32_t>(delay_ms, kMaxPreDelayMs);
+    if (scheduled_.size() >= kMaxScheduled) {
+        scheduled_.erase(scheduled_.begin());
+    }
+    scheduled_.push_back(ScheduledSubtitle{
+        sanitized,
+        now_ms + static_cast<uint64_t>(clamped_delay),
+    });
+}
+
 void SubtitleController::tick(uint64_t now_ms) {
     if (active_handle_ != 0) {
         if (backend_.is_scripted_conversation_playing &&
@@ -80,6 +100,27 @@ void SubtitleController::tick(uint64_t now_ms) {
             active_handle_ = 0;
             active_expires_ms_ = 0;
         }
+    }
+
+    // Flush any scheduled subtitles that have reached their audio start time.
+    // If multiple are due on the same tick, show only the latest one.
+    bool has_due = false;
+    uint64_t latest_show_at = 0;
+    std::string latest_due_text;
+    for (auto it = scheduled_.begin(); it != scheduled_.end();) {
+        if (it->show_at_ms <= now_ms) {
+            if (!has_due || it->show_at_ms >= latest_show_at) {
+                has_due = true;
+                latest_show_at = it->show_at_ms;
+                latest_due_text = std::move(it->text);
+            }
+            it = scheduled_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (has_due) {
+        submit_immediate_sanitized(latest_due_text, now_ms);
     }
 
     if (pending_text_.has_value()) {
@@ -98,6 +139,7 @@ void SubtitleController::tick(uint64_t now_ms) {
 }
 
 void SubtitleController::on_cancel_all(uint64_t /*now_ms*/) {
+    scheduled_.clear();
     pending_text_.reset();
     pending_expires_ms_ = 0;
     clear_active();

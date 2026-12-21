@@ -489,6 +489,134 @@ void test_subtitle_controller_official_priority_and_defer() {
     CHECK(st.shown.size() == 1);
 }
 
+void test_dictionary_v2_strict_slots_and_locations() {
+    const char* json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "slots": {
+            "suspect state": {
+                "armed": "armé",
+                "fleeing": "en fuite"
+            },
+            "unit name": {
+                "air one": "Unité aérienne 1"
+            },
+            "building name": {
+                "hospital": "l'hôpital"
+            }
+        },
+        "templates": [
+            {"en": "Suspect is {suspect state}.", "fr": "Le suspect est {suspect state}."},
+            {"en": "Suspect on {street}.", "fr": "Suspect sur {street}."},
+            {"en": "Copy {unit name}.", "fr": "Bien reçu {unit name}."},
+            {"en": "Incident {in area}.", "fr": "Incident {in area}."},
+            {"en": "Suspect spotted {at location}.", "fr": "Suspect repéré {at location}."}
+        ]
+    })";
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(dict.load_from_string(json, &err));
+    CHECK(err.empty());
+
+    // Closed slot must NOT fall back to half-English mangled output
+    CHECK(!dict.translate_english("Suspect is armed with a rifle.").has_value());
+
+    // Hybrid unit name translates known air units and preserves dynamic callsigns
+    const auto u1 = dict.translate_english("Copy air one.");
+    CHECK(u1.has_value());
+    CHECK(*u1 == "Bien reçu Unité aérienne 1.");
+    const auto u2 = dict.translate_english("Copy 7-2-4.");
+    CHECK(u2.has_value());
+    CHECK(*u2 == "Bien reçu 7-2-4.");
+
+    // Location prepositions: on, on the ... Islands, Downtown, at the <building> in <area>
+    const auto l1 = dict.translate_english("Incident on Goose Key.");
+    CHECK(l1.has_value());
+    CHECK(*l1 == "Incident sur Goose Key.");
+
+    const auto l2 = dict.translate_english("Incident on the Rialto Islands.");
+    CHECK(l2.has_value());
+    CHECK(*l2 == "Incident sur les Rialto Islands.");
+
+    const auto l3 = dict.translate_english("Incident Downtown.");
+    CHECK(l3.has_value());
+    CHECK(*l3 == "Incident en centre-ville.");
+
+    const auto l4 = dict.translate_english("Suspect spotted at the hospital in Bayside.");
+    CHECK(l4.has_value());
+    CHECK(*l4 == "Suspect repéré à l'hôpital à Bayside.");
+
+    // Direct object pronouns "le" / "les" must NOT contract after "de"
+    const char* json_pron = R"({
+        "schema": "cop-scanner-dict.v2",
+        "slots": {
+            "suspect object pronoun": {"him": "le", "them": "les"},
+            "a weapon class": {"a rifle": "un fusil"}
+        },
+        "templates": [
+            {"en": "Just clocked {suspect object pronoun} doing {speed}.", "fr": "Je viens de {suspect object pronoun} flasher à {speed}."},
+            {"en": "Suspect is armed with {a weapon class}", "fr": "Le suspect est armé : {a weapon class}."}
+        ]
+    })";
+    copsub::ScannerDictionary dp;
+    CHECK(dp.load_from_string(json_pron, &err));
+    const auto p1 = dp.translate_english("Just clocked him doing 110mph.");
+    CHECK(p1.has_value());
+    CHECK(*p1 == "Je viens de le flasher à 110mph.");
+    const auto p2 = dp.translate_english("Just clocked them doing 110mph.");
+    CHECK(p2.has_value());
+    CHECK(*p2 == "Je viens de les flasher à 110mph.");
+    // Runtime trailing period matches template without trailing period
+    const auto w1 = dp.translate_english("Suspect is armed with a rifle.");
+    CHECK(w1.has_value());
+    CHECK(*w1 == "Le suspect est armé : un fusil.");
+}
+
+void test_subtitle_controller_delayed_scheduling() {
+    copsub::ModConfig cfg;
+    FakeBackendState st;
+    copsub::SubtitleController ctrl(cfg, make_fake_backend(st));
+
+    // Delayed line must wait until now + delay_ms
+    ctrl.submit_delayed("[Dispatch] Suspect armé.", 1500, 1000);
+    CHECK(st.shown.empty());
+    CHECK(ctrl.scheduled_count() == 1);
+
+    ctrl.tick(2499);
+    CHECK(st.shown.empty());
+
+    ctrl.tick(2500);
+    CHECK(st.shown.size() == 1);
+    CHECK(st.shown[0] == "[Dispatch] Suspect armé.");
+    CHECK(ctrl.scheduled_count() == 0);
+
+    // Immediate delay=0 line must show without wiping a future scheduled line
+    ctrl.submit_delayed("[Hélico] Visuel en approche.", 2000, 3000);
+    ctrl.submit_delayed("[Dispatch] Urgence.", 0, 3100);
+    CHECK(st.shown.size() == 2);
+    CHECK(st.shown[1] == "[Dispatch] Urgence.");
+    CHECK(ctrl.scheduled_count() == 1);
+
+    // Cancel clears scheduled items before they fire
+    ctrl.on_cancel_all(3500);
+    CHECK(ctrl.scheduled_count() == 0);
+    ctrl.tick(6000);
+    CHECK(st.shown.size() == 2);
+
+    // Official busy defers a due delayed item into pending TTL queue
+    ctrl.submit_delayed("[Dispatch] Renforts.", 1000, 7000);
+    st.subtitle_count = 1;
+    st.conversation_playing = true;
+    ctrl.tick(8000);
+    CHECK(st.shown.size() == 2);
+    CHECK(ctrl.scheduled_count() == 0);
+
+    st.conversation_playing = false;
+    st.subtitle_count = 0;
+    ctrl.tick(8500);
+    CHECK(st.shown.size() == 3);
+    CHECK(st.shown[2] == "[Dispatch] Renforts.");
+}
+
 void test_subtitle_controller_expiry_and_replace() {
     copsub::ModConfig cfg;
     FakeBackendState st;
@@ -520,9 +648,11 @@ int main() {
     run_test("dictionary_v2_exact_slots_templates", test_dictionary_v2_exact_slots_templates);
     run_test("dictionary_v2_desc_slots", test_dictionary_v2_desc_slots);
     run_test("dictionary_v2_adjacent_slots_and_prepositions", test_dictionary_v2_adjacent_slots_and_prepositions);
+    run_test("dictionary_v2_strict_slots_and_locations", test_dictionary_v2_strict_slots_and_locations);
     run_test("dictionary_unicode_and_malformed", test_dictionary_unicode_and_malformed);
     run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
     run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);
+    run_test("subtitle_controller_delayed_scheduling", test_subtitle_controller_delayed_scheduling);
     run_test("subtitle_controller_expiry_and_replace", test_subtitle_controller_expiry_and_replace);
 
     std::cout << "\nSummary: " << (g_tests_run - g_tests_failed) << " passed, " << g_tests_failed << " failed (" << g_tests_run << " tests)\n";

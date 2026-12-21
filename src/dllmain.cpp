@@ -149,7 +149,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.3.0 (Milestone 2B full FR + heli dumper); ini=" + ini_path.string());
+    write_log("startup v0.4.0 (Dispatch + Heli FR + audio delay sync); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -354,6 +354,10 @@ void script_main() {
                     translated = dict.translate_sentence(phrases);
                 }
 
+                const uint32_t predelay_ms =
+                    !appended.empty() ? appended.front().delay_ms
+                                      : (!phrases.empty() ? phrases.front().flags : 0);
+
                 if (translated.has_value()) {
                     std::string line;
                     if (cfg.show_speaker_prefix) {
@@ -364,9 +368,9 @@ void script_main() {
                     }
                     line += *translated;
                     if (cfg.debug_log) {
-                        write_log("FR=\"" + line + "\"");
+                        write_log("FR=\"" + line + "\" delay=" + std::to_string(predelay_ms) + "ms");
                     }
-                    subtitles.submit(std::move(line), now_ms);
+                    subtitles.submit_delayed(std::move(line), predelay_ms, now_ms);
                 } else {
                     if (cfg.debug_log) {
                         std::ostringstream ss;
@@ -390,7 +394,7 @@ void script_main() {
                                 label = copsub::ScannerDictionary::format_hex(first_ctx);
                             }
                         }
-                        subtitles.submit(prefix_for_role(cfg, role) + " " + label, now_ms);
+                        subtitles.submit_delayed(prefix_for_role(cfg, role) + " " + label, predelay_ms, now_ms);
                     }
                 }
             } else if (ev.kind == copsub::ScannerEventKind::AllReportsCancelled) {

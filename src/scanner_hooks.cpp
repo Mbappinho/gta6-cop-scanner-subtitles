@@ -430,7 +430,7 @@ uint32_t __fastcall hook_start_playback(void* sentence) {
     if (pre_ok) {
         uint32_t new_state = 0, new_slot = prev_slot;
         if (safe_read_sentence_fields(sentence, &new_state, &new_slot)) {
-            if (new_state == 5 || (prev_state != new_state && new_state == 4)) {
+            if (prev_state != 5 && new_state == 5) {
                 ScannerEvent ev{};
                 ev.kind = ScannerEventKind::PlaybackStarted;
                 ev.sentence = reinterpret_cast<uintptr_t>(sentence);

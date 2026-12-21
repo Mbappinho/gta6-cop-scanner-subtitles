@@ -21,27 +21,30 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 .\build.ps1 -Install -ForceConfig
 ```
 
-## Architecture (`v0.3.0`)
+## Architecture (`v0.4.0`)
 
 - **Hooks natifs x64 via MinHook** ([scanner_hooks.cpp](src/scanner_hooks.cpp)) sur les 5 points vérifiés de `game_scarlett_master.exe` (`1.0.2.1`) :
   - `ResolvePhrase` (`0x366900`)
-  - `StartPlayback` (`0x364940`)
-  - `CancelAllReports` (`0x23FC580`)
+  - `StartPlayback` (`0x364940`) — déclenche uniquement sur la transition stricte `prev_state != 5 -> new_state == 5` (évite les faux départs sur `-> 4` et les doublons `5 -> 5`)
+  - `CancelAllReports` (`0x23FC580`) — annule le sous-titre actif, la file différée (`pending`) et les sous-titres planifiés (`scheduled`)
   - `ResolveSpeechContext` (`0x2438570`) — capture en direct la transcription anglaise exacte en RAM + `sound_hash` 64 bits
-  - `AppendResolvedPhrase` (`0x1A205C0`) — capture la voix (`Core.Dispatch.Dispatch_Central`, `Core.Dispatch.Dispatch_Heli`, etc.) et lie `sound_hash` au texte
+  - `AppendResolvedPhrase` (`0x1A205C0`) — capture la voix (`Core.Dispatch.Dispatch_Central`, `Core.Dispatch.Dispatch_Heli`, etc.), le `delay_ms` de pré-délai audio et lie `sound_hash` au texte
+- **Synchronisation audio (`SubtitleController`)** ([subtitle_controller.cpp](src/subtitle_controller.cpp)) :
+  - Les phrases possédant un `delay_ms > 0` (`audSoundInitParams + 0xF8`) sont planifiées via `submit_delayed()` afin d'apparaître au moment où la voix démarre réellement (au lieu de plusieurs secondes en avance).
 - **Moteur EN → FR (`cop-scanner-dict.v2`)** ([dictionary.cpp](src/dictionary.cpp)) :
   - Correspondances exactes (`exact`, insensibles à la casse).
-  - Templates dynamiques (`templates`, triés par spécificité) avec backtracking sur les slots multi-mots adjacents (`{a color} {automobile class}`).
-  - Prépositions françaises automatiques pour les lieux (`in Vice-Dale County` → `dans le Vice-Dale County`, `in Bayside` → `à Bayside`, `near ... on ...` → `près de ... sur ...`) et contractions (`à le` → `au`, `de le` → `du`, `de un` → `d'un`).
+  - Templates dynamiques (`templates`, triés par spécificité) avec backtracking sur les slots multi-mots adjacents (`{a color} {automobile class}`) et tolérance du point final ajouté au runtime.
+  - Validation stricte des slots fermés : un template dont un slot fermé n'est pas reconnu est rejeté au lieu de produire une phrase mixte EN/FR (seul `unit name` reste hybride pour les indicatifs dynamiques comme `7-2-4`).
+  - Prépositions françaises automatiques pour les lieux (`in Vice-Dale County` → `dans le Vice-Dale County`, `in Bayside` → `à Bayside`, `on Goose Key` → `sur Goose Key`, `on the Rialto Islands` → `sur les Rialto Islands`, `Downtown` → `en centre-ville`, `at the hospital in Bayside` → `à l'hôpital à Bayside`, `near ... on ...` → `près de ... sur ...`) et contractions (`à le` → `au`, `de le` → `du`, `de un` → `d'un`) sans altérer les pronoms COD (`de le flasher`, `de les flasher`).
 - **Pipeline de traduction (`tools/`)** :
-  - `python tools/extract_corpus.py` — extrait les phrases, templates et slots depuis le dump RAM local `speech-scanner-dump.json` (ignoré par Git).
-  - `python tools/build_dictionary.py` — fusionne `tools/translations/*.json`, vérifie 100 % de couverture et l'intégrité de chaque placeholder `{...}`, puis génère `assets/cop-scanner-fr.json`.
+  - `python tools/extract_corpus.py` — extrait les phrases, templates et slots depuis les dumps RAM locaux `speech-scanner-dump.json` (Dispatch) et `speech-scanner-dump-heli.json` (VCPD Helicopter), tous deux ignorés par Git.
+  - `python tools/build_dictionary.py` — fusionne `tools/translations/*.json` (Dispatch + Hélico), aplatit les slots véhicules composites, vérifie 100 % de couverture et l'intégrité de chaque placeholder `{...}`, puis génère `assets/cop-scanner-fr.json`.
 
 ## Fichiers installés dans `VODKA\plugins\`
 
 - `cop-scanner-subtitles.asi` — Plugin natif C++20 (autonome, dépend uniquement de `KERNEL32.dll`).
 - `cop-scanner-subtitles.ini` — Configuration (activation, préfixes `[Dispatch]` / `[Police]` / `[Hélico]`, durées, logs).
-- `cop-scanner-fr.json` — Dictionnaire FR complet (Dispatch & Commentary : 585 phrases exactes, 1 116 templates, 76 groupes de vocabulaire + lignes hélico observées).
+- `cop-scanner-fr.json` — Dictionnaire FR complet (Dispatch, Commentary & VCPD Helicopter : 695 phrases exactes, 1 742 templates, 91 groupes de vocabulaire / 1 580 valeurs).
 - `cop-scanner-subtitles.log` — Journal créé quand `debug_log = true` (peut être passé à `false` une fois satisfait).
 
 ## Options principales (`cop-scanner-subtitles.ini`)

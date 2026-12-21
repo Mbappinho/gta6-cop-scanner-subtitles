@@ -1,0 +1,72 @@
+{
+  "a automobile class": {
+    "a rally car": "une voiture de rallye"
+  },
+  "a motorcycle class": {
+    "an electric motorcycle": "une moto électrique"
+  },
+  "a special vehicle": {
+    "a tractor trailer": "un camion semi-remorque",
+    "a tractor cab": "un tracteur routier",
+    "a semi": "un semi-remorque",
+    "a lawnmower": "une tondeuse"
+  },
+  "airspeed knots": {
+    "100 knots": "100 nœuds",
+    "150 knots": "150 nœuds",
+    "200 knots": "200 nœuds",
+    "250 knots": "250 nœuds",
+    "300 knots": "300 nœuds",
+    "350 knots": "350 nœuds"
+  },
+  "automobile class": {
+    "rally car": "voiture de rallye"
+  },
+  "boat speed knots": {
+    "30 knots": "30 nœuds",
+    "40 knots": "40 nœuds",
+    "50 knots": "50 nœuds",
+    "60 knots": "60 nœuds",
+    "70 knots": "70 nœuds",
+    "80 knots": "80 nœuds",
+    "100 knots": "100 nœuds"
+  },
+  "direction": {
+    "North": "nord",
+    "South": "sud",
+    "West": "ouest",
+    "East": "est",
+    "North East": "nord-est",
+    "North West": "nord-ouest",
+    "South East": "sud-est",
+    "South West": "sud-ouest"
+  },
+  "speed mph": {
+    "70mph": "70 mph",
+    "80mph": "80 mph",
+    "90mph": "90 mph",
+    "100mph": "100 mph",
+    "110mph": "110 mph",
+    "120mph": "120 mph",
+    "130mph": "130 mph",
+    "140mph": "140 mph",
+    "150mph": "150 mph",
+    "160mph": "160 mph",
+    "180mph": "180 mph",
+    "200mph": "200 mph"
+  },
+  "suspect object pronoun": {
+    "them": "les"
+  },
+  "suspect pronoun has": {
+    "he's": "il a",
+    "she's": "elle a"
+  },
+  "suspect pronoun is": {
+    "the suspect is": "le suspect est"
+  },
+  "turn direction": {
+    "left": "gauche",
+    "right": "droite"
+  }
+}
