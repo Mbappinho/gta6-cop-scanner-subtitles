@@ -28,7 +28,7 @@
 
 ## Tasks
 - [x] **Step 1:** Initialize Git repo, `.gitignore`, spec, plan, and `README.md`.
-- [ ] **Step 2:** Vendor MinHook (only `LICENSE.txt`, `include/MinHook.h`, and required `src/` files) into `third_party/minhook/`.
-- [ ] **Step 3:** Implement and unit-test `text_sanitizer`, `config`, `dictionary`, and `subtitle_controller` (TDD).
-- [ ] **Step 4:** Implement `vicehook_api`, `scanner_hooks`, `dllmain`, and default `assets/` files (`cop-scanner-subtitles.ini`, `cop-scanner-fr.json`).
-- [ ] **Step 5:** Create `build.ps1`, build + run tests, verify `dumpbin /DEPENDENTS`, install into `C:\Users\kaoth\AppData\Local\VODKA\plugins\`, and commit.
+- [x] **Step 2:** Vendor MinHook (only `LICENSE.txt`, `include/MinHook.h`, and required `src/` files) into `third_party/minhook/`.
+- [x] **Step 3:** Implement and unit-test `text_sanitizer`, `config`, `dictionary`, and `subtitle_controller` (TDD).
+- [x] **Step 4:** Implement `vicehook_api`, `scanner_hooks`, `dllmain`, and default `assets/` files (`cop-scanner-subtitles.ini`, `cop-scanner-fr.json`).
+- [x] **Step 5:** Create `build.ps1`, build + run tests, verify `dumpbin /DEPENDENTS`, install into `C:\Users\kaoth\AppData\Local\VODKA\plugins\`, and commit.

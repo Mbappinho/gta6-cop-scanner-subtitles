@@ -1,0 +1,10 @@
+{
+  "schema": "cop-scanner-dict.v1",
+  "language": "fr",
+  "notes": "Starter dictionary for Milestone 1 live capture. Bulk translations will be generated from audio.rpf in Milestone 2.",
+  "voices": {
+    "0x835CDDD7": "dispatch"
+  },
+  "phrases": {},
+  "sentences": {}
+}
