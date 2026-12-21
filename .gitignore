@@ -1,0 +1,9 @@
+build/
+*.obj
+*.pdb
+*.lib
+*.exp
+*.log
+extracted/
+*.wav
+*.opus
