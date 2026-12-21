@@ -1,0 +1,315 @@
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "config.h"
+#include "dictionary.h"
+#include "subtitle_controller.h"
+#include "text_sanitizer.h"
+
+namespace {
+
+int g_tests_run = 0;
+int g_tests_failed = 0;
+
+void check(bool cond, const char* expr, int line) {
+    if (!cond) {
+        std::cerr << "[FAIL] line " << line << ": " << expr << "\n";
+        ++g_tests_failed;
+    }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+void run_test(const char* name, void (*fn)()) {
+    ++g_tests_run;
+    const int before = g_tests_failed;
+    fn();
+    if (g_tests_failed == before) {
+        std::cout << "[PASS] " << name << "\n";
+    } else {
+        std::cout << "[FAIL] " << name << "\n";
+    }
+}
+
+void test_sanitizer_accents_and_controls() {
+    // Includes ASCII control chars, tab/newline, DEL, and UTF-8 C1 control (U+0085 = C2 85)
+    const std::string raw = "  \t[H\xC3\xA9lico]\n\x01  V\xC3\xA9hicule\x7F\xC2\x85  rouge \r\n\xC3\xA0  gauche\xC2\x9F!  ";
+    const std::string clean = copsub::sanitize_subtitle_utf8(raw);
+    CHECK(clean == "[Hélico] Véhicule rouge à gauche!");
+
+    const std::string french = "é à ç œ ê î û É À Ç";
+    CHECK(copsub::sanitize_subtitle_utf8(french) == french);
+    CHECK(copsub::count_utf8_codepoints(french) == 19);
+}
+
+void test_sanitizer_utf8_boundary_truncation() {
+    // Repeat "é" (2 bytes each) 300 times = 600 bytes
+    std::string input;
+    for (int i = 0; i < 300; ++i) input += "\xC3\xA9";
+
+    const std::string out = copsub::sanitize_subtitle_utf8(input, 509);
+    // 509 bytes cannot fit 255 * 2 = 510, so must back off cleanly to 508 bytes (254 codepoints)
+    CHECK(out.size() == 508);
+    CHECK(copsub::count_utf8_codepoints(out) == 254);
+
+    // 4-byte emoji truncation test (U+1F694 = F0 9F 9A 94)
+    std::string four = "abc\xF0\x9F\x9A\x94";
+    CHECK(copsub::sanitize_subtitle_utf8(four, 5) == "abc");
+    CHECK(copsub::sanitize_subtitle_utf8(four, 6) == "abc");
+    CHECK(copsub::sanitize_subtitle_utf8(four, 7) == four);
+
+    // Only control chars -> empty string
+    CHECK(copsub::sanitize_subtitle_utf8("\x01\x02\t\n\x7F\xC2\x80").empty());
+}
+
+void test_config_parsing_and_clamping() {
+    const char* ini = R"(
+        ; comment line
+        # another comment
+        [general]
+        enabled = false
+        show_speaker_prefix = 0
+        prefix_dispatch = [Q.G.]
+        prefix_officer = "[Unité]"
+        prefix_heli = [Air]
+        prefix_default = [Radio]
+        dictionary_file = custom-fr.json
+        min_duration_ms = 100
+        max_duration_ms = 50
+        ms_per_char = 999
+        debug_log = true
+        debug_show_unmapped = yes
+        unknown_key = ignored
+    )";
+    const copsub::ModConfig cfg = copsub::parse_config_ini(ini);
+    CHECK(cfg.enabled == false);
+    CHECK(cfg.show_speaker_prefix == false);
+    CHECK(cfg.prefix_dispatch == "[Q.G.]");
+    CHECK(cfg.prefix_officer == "[Unité]");
+    CHECK(cfg.prefix_heli == "[Air]");
+    CHECK(cfg.prefix_default == "[Radio]");
+    CHECK(cfg.dictionary_file == "custom-fr.json");
+    CHECK(cfg.min_duration_ms == 500);
+    CHECK(cfg.max_duration_ms == 500);
+    CHECK(cfg.ms_per_char == 200);
+    CHECK(cfg.debug_log == true);
+    CHECK(cfg.debug_show_unmapped == true);
+
+    // Missing file returns defaults safely
+    const copsub::ModConfig def = copsub::load_config_file("C:\\nonexistent\\missing-copsub.ini");
+    CHECK(def.enabled == true);
+    CHECK(def.prefix_heli == "[Hélico]");
+    CHECK(def.min_duration_ms == 2500);
+    CHECK(def.max_duration_ms == 9000);
+    CHECK(def.ms_per_char == 65);
+
+    // Malformed lines do not crash
+    const copsub::ModConfig bad = copsub::parse_config_ini("no_equals_here\nmin_duration_ms = notanumber\n=val\n");
+    CHECK(bad.min_duration_ms == 2500);
+}
+
+void test_dictionary_lookup_and_roles() {
+    const char* json = R"({
+        "schema": "cop-scanner-dict.v1",
+        "voices": {
+            "0x835CDDD7": "dispatch",
+            "0x11111111": "officer",
+            "0x22222222": "heli"
+        },
+        "phrases": {
+            "0x00000001": "véhicule sportif rouge",
+            "0x00000002": "signalé vers",
+            "0x00000003": "Ocean Beach ."
+        },
+        "sentences": {
+            "0x000000AA+0x000000BB": "Toutes les unités, suspect armé à Vice Beach !"
+        }
+    })";
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(dict.load_from_string(json, &err));
+    CHECK(err.empty());
+    CHECK(dict.voice_count() == 3);
+    CHECK(dict.phrase_count() == 3);
+    CHECK(dict.sentence_count() == 1);
+
+    CHECK(dict.resolve_role(0x835CDDD7u) == copsub::SpeakerRole::Dispatch);
+    CHECK(dict.resolve_role(0x11111111u) == copsub::SpeakerRole::Officer);
+    CHECK(dict.resolve_role(0x22222222u) == copsub::SpeakerRole::Heli);
+    CHECK(dict.resolve_role(0xDEADBEEFu) == copsub::SpeakerRole::Default);
+
+    // Exact sentence override wins over fragments
+    const std::vector<copsub::PhraseEntry> exact_seq = {
+        {0x835CDDD7u, 0x000000AAu, 0, 0},
+        {0x835CDDD7u, 0x000000BBu, 0, 0},
+    };
+    const auto exact = dict.translate_sentence(exact_seq);
+    CHECK(exact.has_value());
+    CHECK(*exact == "Toutes les unités, suspect armé à Vice Beach !");
+
+    // Fragment assembly with punctuation cleanup and ASCII start capitalization
+    const std::vector<copsub::PhraseEntry> frag_seq = {
+        {0x835CDDD7u, 0x00000001u, 0, 0},
+        {0x835CDDD7u, 0x00000000u, 0, 0},
+        {0x835CDDD7u, 0x00000002u, 0, 0},
+        {0x835CDDD7u, 0x00000003u, 0, 0},
+    };
+    const auto assembled = dict.translate_sentence(frag_seq);
+    CHECK(assembled.has_value());
+    CHECK(*assembled == "Véhicule sportif rouge signalé vers Ocean Beach.");
+
+    // Unmapped hashes return nullopt (no raw hex shown in normal mode)
+    const std::vector<copsub::PhraseEntry> unknown_seq = {
+        {0x835CDDD7u, 0xCAFEBABEu, 0, 0},
+    };
+    CHECK(!dict.translate_sentence(unknown_seq).has_value());
+
+    CHECK(copsub::ScannerDictionary::format_hex(0x0000ABCDu) == "0x0000ABCD");
+}
+
+void test_dictionary_unicode_and_malformed() {
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(!dict.load_from_string("{invalid json", &err));
+    CHECK(!err.empty());
+    CHECK(dict.phrase_count() == 0);
+
+    // Valid Unicode escape (\u00E9 = é)
+    const char* uni = R"({"phrases":{"0x00000010":"renforts demand\u00E9s"}})";
+    err.clear();
+    CHECK(dict.load_from_string(uni, &err));
+    const auto res = dict.translate_sentence({{0, 0x10, 0, 0}});
+    CHECK(res.has_value());
+    CHECK(*res == "Renforts demandés");
+
+    // Missing file fails cleanly without throwing
+    CHECK(!dict.load_from_file("C:\\nonexistent\\missing-dict.json", &err));
+}
+
+struct FakeBackendState {
+    uint32_t next_handle = 1;
+    std::vector<std::string> shown;
+    std::vector<int32_t> durations;
+    std::vector<uint32_t> cleared;
+    int subtitle_count = 0;
+    bool conversation_playing = false;
+};
+
+copsub::SubtitleBackend make_fake_backend(FakeBackendState& st) {
+    copsub::SubtitleBackend b;
+    b.show_subtitle = [&st](const char* text, int32_t ms) -> uint32_t {
+        st.shown.emplace_back(text);
+        st.durations.push_back(ms);
+        return st.next_handle++;
+    };
+    b.clear_subtitle = [&st](uint32_t handle) -> int {
+        st.cleared.push_back(handle);
+        return 1;
+    };
+    b.get_subtitle_count = [&st]() -> int { return st.subtitle_count; };
+    b.is_scripted_conversation_playing = [&st]() -> bool { return st.conversation_playing; };
+    return b;
+}
+
+void test_subtitle_controller_normal_and_cancel() {
+    copsub::ModConfig cfg;
+    FakeBackendState st;
+    copsub::SubtitleController ctrl(cfg, make_fake_backend(st));
+
+    // Cancel when nothing active must NOT call clear_subtitle(0)
+    ctrl.on_cancel_all(100);
+    CHECK(st.cleared.empty());
+
+    ctrl.submit("[Dispatch]\n Suspect \t en fuite!", 1000);
+    CHECK(st.shown.size() == 1);
+    CHECK(st.shown[0] == "[Dispatch] Suspect en fuite!");
+    CHECK(ctrl.active_handle() == 1);
+    CHECK(st.durations[0] >= cfg.min_duration_ms && st.durations[0] <= cfg.max_duration_ms);
+
+    // Cancel clears handle 1
+    ctrl.on_cancel_all(1200);
+    CHECK(st.cleared.size() == 1);
+    CHECK(st.cleared[0] == 1);
+    CHECK(ctrl.active_handle() == 0);
+}
+
+void test_subtitle_controller_official_priority_and_defer() {
+    copsub::ModConfig cfg;
+    FakeBackendState st;
+    copsub::SubtitleController ctrl(cfg, make_fake_backend(st));
+
+    // Official subtitle already visible (count > 0 while active_handle == 0)
+    st.subtitle_count = 1;
+    ctrl.submit("[Police] Visuel perdu.", 1000);
+    CHECK(st.shown.empty());
+    CHECK(ctrl.active_handle() == 0);
+
+    // Still busy at +1000ms
+    ctrl.tick(2000);
+    CHECK(st.shown.empty());
+
+    // Official subtitle clears within TTL -> deferred subtitle shows
+    st.subtitle_count = 0;
+    ctrl.tick(2500);
+    CHECK(st.shown.size() == 1);
+    CHECK(st.shown[0] == "[Police] Visuel perdu.");
+    CHECK(ctrl.active_handle() == 1);
+
+    // If scripted conversation starts while our subtitle is active, clear ours immediately
+    st.conversation_playing = true;
+    st.subtitle_count = 1;
+    ctrl.tick(2600);
+    CHECK(st.cleared.size() == 1);
+    CHECK(st.cleared[0] == 1);
+    CHECK(ctrl.active_handle() == 0);
+
+    // Pending expired after 2500ms TTL should not appear later
+    ctrl.submit("[Hélico] On le suit.", 3000);
+    st.conversation_playing = false;
+    st.subtitle_count = 0;
+    ctrl.tick(6000);
+    CHECK(st.shown.size() == 1);
+}
+
+void test_subtitle_controller_expiry_and_replace() {
+    copsub::ModConfig cfg;
+    FakeBackendState st;
+    copsub::SubtitleController ctrl(cfg, make_fake_backend(st));
+
+    ctrl.submit("[Dispatch] Ligne 1", 1000);
+    CHECK(ctrl.active_handle() == 1);
+    st.subtitle_count = 1;  // only our own subtitle
+
+    // Submitting a second line while only ours is showing replaces it cleanly
+    ctrl.submit("[Dispatch] Ligne 2", 1500);
+    CHECK(st.cleared.size() == 1);
+    CHECK(st.cleared[0] == 1);
+    CHECK(st.shown.size() == 2);
+    CHECK(ctrl.active_handle() == 2);
+
+    // After duration elapses, handle expires
+    ctrl.tick(1500 + static_cast<uint64_t>(st.durations[1]) + 10);
+    CHECK(ctrl.active_handle() == 0);
+}
+
+}  // namespace
+
+int main() {
+    run_test("sanitizer_accents_and_controls", test_sanitizer_accents_and_controls);
+    run_test("sanitizer_utf8_boundary_truncation", test_sanitizer_utf8_boundary_truncation);
+    run_test("config_parsing_and_clamping", test_config_parsing_and_clamping);
+    run_test("dictionary_lookup_and_roles", test_dictionary_lookup_and_roles);
+    run_test("dictionary_unicode_and_malformed", test_dictionary_unicode_and_malformed);
+    run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
+    run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);
+    run_test("subtitle_controller_expiry_and_replace", test_subtitle_controller_expiry_and_replace);
+
+    std::cout << "\nSummary: " << (g_tests_run - g_tests_failed) << " passed, " << g_tests_failed << " failed (" << g_tests_run << " tests)\n";
+    return g_tests_failed == 0 ? 0 : 1;
+}
