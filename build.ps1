@@ -1,6 +1,10 @@
 ﻿param(
     [switch]$Install,
     [switch]$ForceConfig,
+    [switch]$Package,
+    [ValidateSet("fr", "en")]
+    [string]$Lang = "fr",
+    [string]$Version = "1.0.0",
     [string]$VodkaPluginsDir = "C:\Users\kaoth\AppData\Local\VODKA\plugins"
 )
 
@@ -10,6 +14,7 @@ $Root = $PSScriptRoot
 $BuildDir = Join-Path $Root "build"
 $ObjDir = Join-Path $BuildDir "obj"
 $MhObjDir = Join-Path $ObjDir "minhook"
+$DistDir = Join-Path $Root "dist"
 $VcVars = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 
 if (-not (Test-Path $VcVars)) {
@@ -50,18 +55,88 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($Install) {
-    Write-Host "=== Installation dans $VodkaPluginsDir ===" -ForegroundColor Cyan
+    Write-Host "=== Installation ($Lang) dans $VodkaPluginsDir ===" -ForegroundColor Cyan
     if (-not (Test-Path $VodkaPluginsDir)) {
         throw "Dossier VODKA plugins introuvable: $VodkaPluginsDir"
     }
+    $SrcDict = Join-Path $Root "assets\cop-scanner-$Lang.json"
+    $SrcIni = Join-Path $Root "assets\$Lang\cop-scanner-subtitles.ini"
     Copy-Item $AsiPath (Join-Path $VodkaPluginsDir "cop-scanner-subtitles.asi") -Force
-    Copy-Item (Join-Path $Root "assets\cop-scanner-fr.json") (Join-Path $VodkaPluginsDir "cop-scanner-fr.json") -Force
+    Copy-Item $SrcDict (Join-Path $VodkaPluginsDir "cop-scanner-$Lang.json") -Force
     $DstIni = Join-Path $VodkaPluginsDir "cop-scanner-subtitles.ini"
     if ($ForceConfig -or -not (Test-Path $DstIni)) {
-        Copy-Item (Join-Path $Root "assets\cop-scanner-subtitles.ini") $DstIni -Force
-        Write-Host "Config copiée: $DstIni"
+        Copy-Item $SrcIni $DstIni -Force
+        Write-Host "Config copiée ($Lang): $DstIni"
     } else {
         Write-Host "Config existante conservée: $DstIni (utiliser -ForceConfig pour écraser)"
     }
     Write-Host "Installé avec succès !" -ForegroundColor Green
+}
+
+if ($Package) {
+    Write-Host "=== Packaging v$Version (EN + FR) ===" -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+
+    $InstallText = @{
+        en = @"
+GTA 6 Cop Scanner Subtitles v$Version (English Edition)
+=====================================================
+
+Requirements:
+- GTA 6 (1.0.2.1) running on VODKA + VISE 0.9.0
+
+Installation:
+1. Copy these 3 files into your VODKA plugins folder
+   (usually %LOCALAPPDATA%\VODKA\plugins\):
+   - cop-scanner-subtitles.asi
+   - cop-scanner-en.json
+   - cop-scanner-subtitles.ini
+2. Launch GTA 6 and activate the Cop Scanner app on your phone.
+
+Notes:
+- This English edition uses live RAM passthrough (no translation needed).
+- Official mission/cutscene dialogue always keeps priority.
+- Distant NPC police radios are filtered out by default (only_when_audible = true).
+- To translate into another language, see TRANSLATING.md on GitHub.
+"@
+        fr = @"
+GTA 6 Cop Scanner Subtitles v$Version (Édition Française)
+=======================================================
+
+Prérequis :
+- GTA 6 (1.0.2.1) sur VODKA + VISE 0.9.0
+
+Installation :
+1. Copiez ces 3 fichiers dans le dossier plugins de VODKA
+   (en général %LOCALAPPDATA%\VODKA\plugins\) :
+   - cop-scanner-subtitles.asi
+   - cop-scanner-fr.json
+   - cop-scanner-subtitles.ini
+2. Lancez GTA 6 et activez l'application Cop Scanner sur votre téléphone.
+
+Notes :
+- Traduction complète FR (Dispatch, Commentary & VCPD Helicopter).
+- Les dialogues officiels de mission gardent toujours la priorité.
+- Les radios PNJ lointaines sont filtrées par défaut (only_when_audible = true).
+- Pour contribuer une autre langue, consultez TRANSLATING.md sur GitHub.
+"@
+    }
+
+    foreach ($Edition in @("en", "fr")) {
+        $Tag = $Edition.ToUpper()
+        $Stage = Join-Path $BuildDir "pkg_$Edition"
+        $ZipPath = Join-Path $DistDir "cop-scanner-subtitles-v$Version-$Tag.zip"
+        if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force }
+        if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+        New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+
+        Copy-Item $AsiPath (Join-Path $Stage "cop-scanner-subtitles.asi") -Force
+        Copy-Item (Join-Path $Root "assets\cop-scanner-$Edition.json") (Join-Path $Stage "cop-scanner-$Edition.json") -Force
+        Copy-Item (Join-Path $Root "assets\$Edition\cop-scanner-subtitles.ini") (Join-Path $Stage "cop-scanner-subtitles.ini") -Force
+        Copy-Item (Join-Path $Root "LICENSE") (Join-Path $Stage "LICENSE") -Force
+        Set-Content -Path (Join-Path $Stage "INSTALL.txt") -Value $InstallText[$Edition] -Encoding UTF8
+
+        Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $ZipPath -CompressionLevel Optimal
+        Write-Host "Archive créée: $ZipPath" -ForegroundColor Green
+    }
 }

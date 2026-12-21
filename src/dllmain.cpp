@@ -159,7 +159,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.5.0 (Dispatch + Heli FR + audio delay sync + audibility filter); ini=" + ini_path.string());
+    write_log("startup v1.0.0; ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -174,9 +174,10 @@ void script_main() {
     const auto dict_path = resolve_asset_path(g_plugin_dir, cfg.dictionary_file);
     std::string dict_err;
     if (dict.load_from_file(dict_path, &dict_err)) {
-        char buf[224];
+        char buf[288];
         std::snprintf(buf, sizeof(buf),
-                      "dictionary loaded: %zu voices, %zu exact, %zu templates, %zu slot groups, %zu phrases, %zu sentences (%s)",
+                      "dictionary loaded: lang=%s passthrough=%d voices=%zu exact=%zu templates=%zu slot_groups=%zu phrases=%zu sentences=%zu (%s)",
+                      dict.language().c_str(), dict.is_passthrough() ? 1 : 0,
                       dict.voice_count(), dict.exact_count(), dict.template_count(),
                       dict.slot_group_count(), dict.phrase_count(), dict.sentence_count(),
                       dict_path.string().c_str());

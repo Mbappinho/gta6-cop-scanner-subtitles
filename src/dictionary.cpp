@@ -269,6 +269,22 @@ public:
         return false;
     }
 
+    bool parse_bool(bool& out, std::string* err) {
+        skip_ws();
+        if (src_.substr(pos_, 4) == "true") {
+            pos_ += 4;
+            out = true;
+            return true;
+        }
+        if (src_.substr(pos_, 5) == "false") {
+            pos_ += 5;
+            out = false;
+            return true;
+        }
+        if (err) *err = "expected boolean true/false at offset " + std::to_string(pos_);
+        return false;
+    }
+
     template <typename Fn>
     bool parse_string_map(Fn&& on_entry, std::string* err) {
         if (!consume('{', err)) return false;
@@ -529,43 +545,79 @@ bool ends_with_ci(std::string_view sv, std::string_view suffix_lower) {
     return to_lower_ascii(sv.substr(sv.size() - suffix_lower.size())) == suffix_lower;
 }
 
-void replace_location_connectors(std::string& s) {
-    replace_all_case_insensitive(s, " on ", " sur ");
-    replace_all_case_insensitive(s, " and ", " et ");
+bool is_french_lang(std::string_view lang) {
+    return lang == "fr" || starts_with_ci(lang, "fr-") || starts_with_ci(lang, "fr_");
+}
+
+LocationRules default_french_location_rules() {
+    LocationRules r;
+    r.enabled = true;
+    r.in_prefix = "à ";
+    r.in_county_prefix = "dans le ";
+    r.on_prefix = "sur ";
+    r.on_the_prefix = "sur ";
+    r.on_the_plural = "sur les ";
+    r.at_prefix = "à ";
+    r.at_the_prefix = "à ";
+    r.near_prefix = "près de ";
+    r.downtown = "en centre-ville";
+    r.connector_on = " sur ";
+    r.connector_and = " et ";
+    return r;
+}
+
+void replace_location_connectors(std::string& s, const LocationRules& rules) {
+    if (!rules.connector_on.empty()) {
+        replace_all_case_insensitive(s, " on ", rules.connector_on);
+    }
+    if (!rules.connector_and.empty()) {
+        replace_all_case_insensitive(s, " and ", rules.connector_and);
+    }
 }
 
 std::string translate_location_value(
     std::string_view slot_name,
     std::string val,
-    const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>& slots) {
+    const std::unordered_map<std::string, std::unordered_map<std::string, std::string>>& slots,
+    const LocationRules& rules) {
+    if (!rules.enabled) {
+        return val;
+    }
     if (slot_name == "in area" || slot_name == "in location" ||
         slot_name == "at location" || slot_name == "near location") {
         const std::string trimmed = trim_sv(val);
-        if (to_lower_ascii(trimmed) == "downtown") {
-            return "en centre-ville";
+        if (to_lower_ascii(trimmed) == "downtown" && !rules.downtown.empty()) {
+            return rules.downtown;
         }
-        if (starts_with_ci(trimmed, "on the ")) {
+        if (starts_with_ci(trimmed, "on the ") &&
+            (!rules.on_the_prefix.empty() || !rules.on_the_plural.empty())) {
             std::string place = trim_sv(std::string_view(trimmed).substr(7));
-            replace_location_connectors(place);
-            if (ends_with_ci(place, "islands") || ends_with_ci(place, "keys")) {
-                return "sur les " + place;
+            replace_location_connectors(place, rules);
+            if ((ends_with_ci(place, "islands") || ends_with_ci(place, "keys")) &&
+                !rules.on_the_plural.empty()) {
+                return rules.on_the_plural + place;
             }
-            return "sur " + place;
+            if (!rules.on_the_prefix.empty()) {
+                return rules.on_the_prefix + place;
+            }
         }
-        if (starts_with_ci(trimmed, "on ")) {
+        if (starts_with_ci(trimmed, "on ") && !rules.on_prefix.empty()) {
             std::string place = trim_sv(std::string_view(trimmed).substr(3));
-            replace_location_connectors(place);
-            return "sur " + place;
+            replace_location_connectors(place, rules);
+            return rules.on_prefix + place;
         }
-        if (starts_with_ci(trimmed, "in ")) {
+        if (starts_with_ci(trimmed, "in ") &&
+            (!rules.in_prefix.empty() || !rules.in_county_prefix.empty())) {
             std::string area = trim_sv(std::string_view(trimmed).substr(3));
-            replace_location_connectors(area);
-            if (ends_with_ci(area, "county")) {
-                return "dans le " + area;
+            replace_location_connectors(area, rules);
+            if (ends_with_ci(area, "county") && !rules.in_county_prefix.empty()) {
+                return rules.in_county_prefix + area;
             }
-            return "à " + area;
+            if (!rules.in_prefix.empty()) {
+                return rules.in_prefix + area;
+            }
         }
-        if (starts_with_ci(trimmed, "at the ")) {
+        if (starts_with_ci(trimmed, "at the ") && !rules.at_the_prefix.empty()) {
             const std::string rest = trim_sv(std::string_view(trimmed).substr(7));
             const std::string rest_low = to_lower_ascii(rest);
 
@@ -590,28 +642,28 @@ std::string translate_location_value(
                 }
             }
             if (!building_translated) {
-                replace_location_connectors(building);
+                replace_location_connectors(building, rules);
             }
 
-            std::string out = "à " + building;
+            std::string out = rules.at_the_prefix + building;
             if (!tail.empty()) {
                 out.push_back(' ');
-                out += translate_location_value("in area", tail, slots);
+                out += translate_location_value("in area", tail, slots, rules);
             }
             return out;
         }
-        if (starts_with_ci(trimmed, "at ")) {
+        if (starts_with_ci(trimmed, "at ") && !rules.at_prefix.empty()) {
             std::string place = trim_sv(std::string_view(trimmed).substr(3));
-            replace_location_connectors(place);
-            return "à " + place;
+            replace_location_connectors(place, rules);
+            return rules.at_prefix + place;
         }
-        if (starts_with_ci(trimmed, "near ")) {
+        if (starts_with_ci(trimmed, "near ") && !rules.near_prefix.empty()) {
             std::string place = trim_sv(std::string_view(trimmed).substr(5));
-            replace_location_connectors(place);
-            return "près de " + place;
+            replace_location_connectors(place, rules);
+            return rules.near_prefix + place;
         }
     }
-    replace_location_connectors(val);
+    replace_location_connectors(val, rules);
     return val;
 }
 
@@ -626,7 +678,8 @@ void cleanup_french_contractions(std::string& s) {
 
 std::string substitute_fr_template(std::string_view fr_pattern,
                                    const std::vector<std::string>& slot_names,
-                                   const std::vector<std::string>& slot_values) {
+                                   const std::vector<std::string>& slot_values,
+                                   bool apply_french_contractions) {
     std::string out;
     out.reserve(fr_pattern.size() + 48);
     bool has_protected_pronoun = false;
@@ -648,7 +701,7 @@ std::string substitute_fr_template(std::string_view fr_pattern,
         bool replaced = false;
         for (size_t i = 0; i < slot_names.size(); ++i) {
             if (slot_names[i] == key) {
-                if (key == "suspect object pronoun") {
+                if (apply_french_contractions && key == "suspect object pronoun") {
                     const std::string low_val = to_lower_ascii(slot_values[i]);
                     if (low_val == "le") {
                         out.append("__COPSUB_PRON_LE__");
@@ -675,10 +728,12 @@ std::string substitute_fr_template(std::string_view fr_pattern,
     }
 
     std::string cleaned = cleanup_joined_text(out);
-    cleanup_french_contractions(cleaned);
-    if (has_protected_pronoun) {
-        replace_all_case_insensitive(cleaned, "__copsub_pron_le__", "le");
-        replace_all_case_insensitive(cleaned, "__copsub_pron_les__", "les");
+    if (apply_french_contractions) {
+        cleanup_french_contractions(cleaned);
+        if (has_protected_pronoun) {
+            replace_all_case_insensitive(cleaned, "__copsub_pron_le__", "le");
+            replace_all_case_insensitive(cleaned, "__copsub_pron_les__", "les");
+        }
     }
     return cleaned;
 }
@@ -692,6 +747,10 @@ std::string ScannerDictionary::format_hex(uint32_t v) {
 }
 
 bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string* err_out) {
+    std::string next_language = "fr";
+    bool next_passthrough = false;
+    bool has_location_rules = false;
+    LocationRules next_loc_rules;
     std::unordered_map<uint32_t, SpeakerRole> next_voices;
     std::unordered_map<uint32_t, std::string> next_phrases;
     std::unordered_map<std::string, std::string> next_sentences;
@@ -708,7 +767,38 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
             if (!cur.parse_string(key, err_out)) return false;
             if (!cur.consume(':', err_out)) return false;
 
-            if (key == "voices") {
+            if (key == "language") {
+                std::string lang;
+                if (!cur.parse_string(lang, err_out)) return false;
+                lang = to_lower_ascii(trim_sv(lang));
+                if (!lang.empty()) {
+                    next_language = std::move(lang);
+                }
+            } else if (key == "passthrough") {
+                if (!cur.parse_bool(next_passthrough, err_out)) return false;
+            } else if (key == "location_rules") {
+                has_location_rules = true;
+                next_loc_rules = LocationRules{};
+                next_loc_rules.enabled = true;
+                if (!cur.parse_string_map(
+                        [&](const std::string& k, const std::string& v) {
+                            const std::string lk = to_lower_ascii(trim_sv(k));
+                            if (lk == "in") next_loc_rules.in_prefix = v;
+                            else if (lk == "in_county") next_loc_rules.in_county_prefix = v;
+                            else if (lk == "on") next_loc_rules.on_prefix = v;
+                            else if (lk == "on_the") next_loc_rules.on_the_prefix = v;
+                            else if (lk == "on_the_plural") next_loc_rules.on_the_plural = v;
+                            else if (lk == "at") next_loc_rules.at_prefix = v;
+                            else if (lk == "at_the") next_loc_rules.at_the_prefix = v;
+                            else if (lk == "near") next_loc_rules.near_prefix = v;
+                            else if (lk == "downtown") next_loc_rules.downtown = v;
+                            else if (lk == "connector_on") next_loc_rules.connector_on = v;
+                            else if (lk == "connector_and") next_loc_rules.connector_and = v;
+                        },
+                        err_out)) {
+                    return false;
+                }
+            } else if (key == "voices") {
                 if (!cur.parse_string_map(
                         [&](const std::string& k, const std::string& v) {
                             uint32_t h = 0;
@@ -868,6 +958,13 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
         next_slot_keys_by_len[slot_name] = std::move(keys);
     }
 
+    if (!has_location_rules && is_french_lang(next_language)) {
+        next_loc_rules = default_french_location_rules();
+    }
+
+    language_ = std::move(next_language);
+    passthrough_ = next_passthrough;
+    loc_rules_ = std::move(next_loc_rules);
     voices_ = std::move(next_voices);
     phrases_ = std::move(next_phrases);
     sentences_ = std::move(next_sentences);
@@ -969,7 +1066,7 @@ std::optional<std::string> ScannerDictionary::translate_english(std::string_view
                 }
 
                 if (is_location_slot(slot_name)) {
-                    val = translate_location_value(slot_name, std::move(val), slots_);
+                    val = translate_location_value(slot_name, std::move(val), slots_, loc_rules_);
                 }
                 values.push_back(std::move(val));
             }
@@ -978,7 +1075,8 @@ std::optional<std::string> ScannerDictionary::translate_english(std::string_view
                 continue;
             }
 
-            std::string result = substitute_fr_template(tmpl.fr_pattern, tmpl.slot_names, values);
+            std::string result = substitute_fr_template(
+                tmpl.fr_pattern, tmpl.slot_names, values, is_french_lang(language_));
             if (!result.empty()) {
                 return result;
             }
@@ -995,7 +1093,16 @@ std::optional<std::string> ScannerDictionary::translate_english(std::string_view
     if (trimmed.size() > 1 && trimmed.back() == '.') {
         const std::string no_dot = trim_sv(std::string_view(trimmed).substr(0, trimmed.size() - 1));
         if (!no_dot.empty()) {
-            return try_match(no_dot);
+            if (auto res = try_match(no_dot); res.has_value()) {
+                return res;
+            }
+        }
+    }
+
+    if (passthrough_) {
+        std::string cleaned = cleanup_joined_text(trimmed);
+        if (!cleaned.empty()) {
+            return cleaned;
         }
     }
 

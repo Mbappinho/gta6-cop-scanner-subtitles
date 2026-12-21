@@ -114,6 +114,7 @@ void test_config_parsing_and_clamping() {
     CHECK(def.ms_per_char == 65);
     CHECK(def.only_when_audible == true);
     CHECK(def.include_nearby_npc_radio == false);
+    CHECK(def.debug_log == false);
 
     // Malformed lines do not crash
     const copsub::ModConfig bad = copsub::parse_config_ini("no_equals_here\nmin_duration_ms = notanumber\n=val\n");
@@ -389,6 +390,91 @@ void test_dictionary_v2_adjacent_slots_and_prepositions() {
     const auto rc2 = dc.translate_english("Look one.");
     CHECK(rc2.has_value());
     CHECK(*rc2 == "Vérifiez du secteur.");
+}
+
+void test_dictionary_v2_passthrough_and_multilang() {
+    std::string err;
+
+    // 1. English passthrough returns cleaned live English text verbatim and honors exact overrides
+    const char* en_json = R"json({
+        "schema": "cop-scanner-dict.v2",
+        "language": "en",
+        "passthrough": true,
+        "voices": {"0x0000E53A": "dispatch", "0x0000E536": "heli"},
+        "exact": {"10-4": "10-4 (Copy)"}
+    })json";
+    copsub::ScannerDictionary en_dict;
+    CHECK(en_dict.load_from_string(en_json, &err));
+    CHECK(en_dict.language() == "en");
+    CHECK(en_dict.is_passthrough() == true);
+
+    const auto en_line = en_dict.translate_english("  suspect on foot ,  headed East.  ");
+    CHECK(en_line.has_value());
+    CHECK(*en_line == "Suspect on foot, headed East.");
+
+    const auto en_override = en_dict.translate_english("10-4");
+    CHECK(en_override.has_value());
+    CHECK(*en_override == "10-4 (Copy)");
+
+    // 2. Non-French language with custom location_rules does NOT inject French contractions
+    const char* es_json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "language": "es",
+        "location_rules": {
+            "in": "en ",
+            "in_county": "en el ",
+            "on": "en ",
+            "on_the": "en ",
+            "on_the_plural": "en las ",
+            "at": "en ",
+            "at_the": "en ",
+            "near": "cerca de ",
+            "downtown": "en el centro",
+            "connector_on": " en ",
+            "connector_and": " y "
+        },
+        "slots": {
+            "x": {"one": "el sector"}
+        },
+        "templates": [
+            {"en": "Incident {in area}.", "fr": "Incidente {in area}."},
+            {"en": "Check {x}.", "fr": "Revisar de le {x}."}
+        ]
+    })";
+    copsub::ScannerDictionary es_dict;
+    CHECK(es_dict.load_from_string(es_json, &err));
+    CHECK(es_dict.language() == "es");
+    CHECK(es_dict.is_passthrough() == false);
+
+    const auto es_on = es_dict.translate_english("Incident on Goose Key.");
+    CHECK(es_on.has_value());
+    CHECK(*es_on == "Incidente en Goose Key.");
+
+    const auto es_dt = es_dict.translate_english("Incident Downtown.");
+    CHECK(es_dt.has_value());
+    CHECK(*es_dt == "Incidente en el centro.");
+
+    const auto es_near = es_dict.translate_english("Incident near Main St on Oak Ave.");
+    CHECK(es_near.has_value());
+    CHECK(*es_near == "Incidente cerca de Main St en Oak Ave.");
+
+    const auto es_no_fr_contraction = es_dict.translate_english("Check one.");
+    CHECK(es_no_fr_contraction.has_value());
+    CHECK(*es_no_fr_contraction == "Revisar de le el sector.");
+
+    // 3. Non-French language without location_rules leaves location untouched
+    const char* de_json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "language": "de",
+        "templates": [
+            {"en": "Incident {in area}.", "fr": "Vorfall {in area}."}
+        ]
+    })";
+    copsub::ScannerDictionary de_dict;
+    CHECK(de_dict.load_from_string(de_json, &err));
+    const auto de_loc = de_dict.translate_english("Incident on Goose Key.");
+    CHECK(de_loc.has_value());
+    CHECK(*de_loc == "Vorfall on Goose Key.");
 }
 
 void test_dictionary_unicode_and_malformed() {
@@ -706,6 +792,7 @@ int main() {
     run_test("dictionary_v2_desc_slots", test_dictionary_v2_desc_slots);
     run_test("dictionary_v2_adjacent_slots_and_prepositions", test_dictionary_v2_adjacent_slots_and_prepositions);
     run_test("dictionary_v2_strict_slots_and_locations", test_dictionary_v2_strict_slots_and_locations);
+    run_test("dictionary_v2_passthrough_and_multilang", test_dictionary_v2_passthrough_and_multilang);
     run_test("dictionary_unicode_and_malformed", test_dictionary_unicode_and_malformed);
     run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
     run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);

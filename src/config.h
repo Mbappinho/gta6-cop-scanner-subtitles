@@ -19,7 +19,7 @@ struct ModConfig {
     int ms_per_char = 65;
     bool only_when_audible = true;
     bool include_nearby_npc_radio = false;
-    bool debug_log = true;
+    bool debug_log = false;
     bool debug_show_unmapped = false;
 };
 

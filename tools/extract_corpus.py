@@ -10,9 +10,20 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DUMP = Path(r"C:\Users\kaoth\AppData\Local\VODKA\plugins\speech-scanner-dump.json")
-DEFAULT_HELI_DUMP = Path(r"C:\Users\kaoth\AppData\Local\VODKA\plugins\speech-scanner-dump-heli.json")
-DEFAULT_LOG = Path(r"C:\Users\kaoth\AppData\Local\VODKA\plugins\cop-scanner-subtitles.log")
+INPUT_DIR = ROOT / "tools" / "input"
+VODKA_PLUGINS = Path(r"C:\Users\kaoth\AppData\Local\VODKA\plugins")
+
+
+def resolve_input_file(name: str) -> Path:
+    local = INPUT_DIR / name
+    if local.exists():
+        return local
+    return VODKA_PLUGINS / name
+
+
+DEFAULT_DUMP = resolve_input_file("speech-scanner-dump.json")
+DEFAULT_HELI_DUMP = resolve_input_file("speech-scanner-dump-heli.json")
+DEFAULT_LOG = VODKA_PLUGINS / "cop-scanner-subtitles.log"
 OUT_DIR = ROOT / "build" / "i18n"
 
 PROPER_SLOTS = {

@@ -1,73 +1,145 @@
-# GTA 6 — Sous-titres FR du Cop Scanner (Radio Police)
+<div align="center">
 
-Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche en français les communications de l'application **Cop Scanner** (radio police installée sur le téléphone après la mission *Unwanted Attention*) directement dans la **barre de sous-titres native en bas de l'écran**.
+# GTA 6 — Cop Scanner Subtitles
 
-## Prérequis
+**Real-time subtitles for the in-game police radio app (*Cop Scanner*) inside GTA 6's native bottom subtitle bar.**
 
-- **VODKA** avec **VISE `0.9.0`** (`C:\Users\kaoth\AppData\Local\VODKA`).
-- **MSVC 2022 Build Tools** (x64) + Windows SDK 10 pour compiler le plugin `.asi`.
-- **Python 3.10+** (optionnel, uniquement pour régénérer le dictionnaire avec `tools/`).
+🇬🇧 **English** | [🇫🇷 Français](README.fr.md) | [🌍 Translate to your language](TRANSLATING.md)
 
-## Compilation et installation
+[![Release](https://img.shields.io/github/v/release/Mbappinho/gta6-cop-scanner-subtitles?style=flat-square)](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/GTA%206-1.0.2.1%20%7C%20VODKA%20%2B%20VISE%200.9.0-orange.svg?style=flat-square)](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)
+
+</div>
+
+---
+
+## Why this mod exists
+
+After the *Unwanted Attention* story mission, GTA 6 unlocks the **Cop Scanner** phone app — a live police radio broadcasting dispatch calls, suspect descriptions, vehicle sightings, and helicopter pursuits. However, the base game does **not** display subtitles for those transmissions.
+
+**Cop Scanner Subtitles** reads the game's live expanded transcripts directly from RAM (no OCR, no Whisper/STT, no external overlay) and displays them cleanly in the **native bottom subtitle bar** — available in both **English** and **French**, with simple JSON tooling to add any other language.
+
+## Features
+
+- **Native bottom subtitle bar** — renders via `ViceHook.dll` (`hudSubtitle`), seamlessly matching the game's look and feel.
+- **100% offline & zero audio latency** — hooks GTA 6's `SpeechScanner` engine directly in RAM (no speech-to-text, no internet, no background processes).
+- **Audio-synced timing** — respects RAGE's per-phrase `delay_ms` pre-delay (`audSoundInitParams + 0xF8`) so subtitles appear right when the voice starts speaking.
+- **Audibility filter (no phantom subtitles)** — hooks `UpdateScannerEmitter` to monitor `ScannerFE` (player radio) vs `ScannerPos` (distant NPC cruiser radios) so you never see subtitles for distant police chatter you cannot hear.
+- **Mission dialogue always wins** — automatically yields to official scripted conversations and clears its own subtitle the instant a cutscene or mission line starts.
+- **Minimal footprint** — single standalone C++20 `.asi` plugin (static CRT `/MT`) depending **only on `KERNEL32.dll`**.
+- **Community translation ready** — external UTF-8 JSON dictionaries (`cop-scanner-dict.v2`) with custom preposition rules (`location_rules`) and CLI bootstrap/validation scripts.
+
+---
+
+## Editions & Downloads
+
+Pick the edition matching your language from the **[Releases page](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**:
+
+| Edition | Download Archive | Dictionary | Coverage |
+|---------|-----------------|------------|----------|
+| 🇬🇧 **English (`EN`)** | `cop-scanner-subtitles-v1.0.0-EN.zip` | `cop-scanner-en.json` (`passthrough: true`) | 100% — displays the game's live RAM transcripts verbatim |
+| 🇫🇷 **French (`FR`)** | `cop-scanner-subtitles-v1.0.0-FR.zip` | `cop-scanner-fr.json` | 100% — Dispatch, Commentary & VCPD Helicopter (`695` exact, `1,742` templates, `91` slot groups / `1,580` values) |
+
+> **Both editions share the exact same `.asi` binary** — only the config (`cop-scanner-subtitles.ini`) and JSON dictionary differ.
+
+---
+
+## Requirements
+
+- **GTA 6 (`1.0.2.1`)**
+- **VODKA + VISE `0.9.0`**
+
+---
+
+## Installation
+
+1. Download either `cop-scanner-subtitles-v1.0.0-EN.zip` or `cop-scanner-subtitles-v1.0.0-FR.zip` from **[Releases](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**.
+2. Extract these **3 files** into your VODKA plugins folder (usually `%LOCALAPPDATA%\VODKA\plugins\`):
+   - `cop-scanner-subtitles.asi`
+   - `cop-scanner-en.json` *(or `cop-scanner-fr.json`)*
+   - `cop-scanner-subtitles.ini`
+3. Launch GTA 6 and open the **Cop Scanner** app on your phone.
+
+To uninstall, simply delete those 3 files from `VODKA\plugins\`.
+
+---
+
+## Configuration (`cop-scanner-subtitles.ini`)
+
+| Key | Default (`EN` / `FR`) | Description |
+|-----|-----------------------|-------------|
+| `enabled` | `true` | Enable or disable the plugin |
+| `show_speaker_prefix` | `true` | Prepend a speaker tag before each subtitle |
+| `prefix_dispatch` | `[Dispatch]` | Prefix for Dispatch Central voices |
+| `prefix_officer` | `[Police]` | Prefix for ground officer voices |
+| `prefix_heli` | `[Heli]` / `[Hélico]` | Prefix for VCPD Helicopter voices |
+| `prefix_default` | `[Police Radio]` / `[Radio Police]` | Fallback prefix for unclassified voices |
+| `dictionary_file` | `cop-scanner-en.json` / `cop-scanner-fr.json` | Dictionary filename or absolute path |
+| `min_duration_ms` | `2500` | Minimum subtitle display duration (ms) |
+| `max_duration_ms` | `9000` | Maximum subtitle display duration (ms) |
+| `ms_per_char` | `65` | Extra duration added per UTF-8 codepoint (ms) |
+| `only_when_audible` | `true` | Only display subtitles when the player radio channel (`ScannerFE`) is active |
+| `include_nearby_npc_radio` | `false` | Also display spatialized nearby NPC / cruiser radios (`ScannerPos`) |
+| `debug_log` | `false` | Write captured events and diagnostics to `cop-scanner-subtitles.log` |
+| `debug_show_unmapped` | `false` | Show untranslated raw strings in-game (diagnostics only) |
+
+---
+
+## Community Translations
+
+Want to play in **Spanish, German, Portuguese, Italian, Polish, Russian, Japanese**, or any other language?
+You do **not** need to reverse-engineer the game or dump anything — read **[TRANSLATING.md](TRANSLATING.md)** for the complete step-by-step Pull Request guide!
+
+| Language | Code | Status | Dictionary |
+|----------|------|--------|------------|
+| English | `en` | ✅ Official (passthrough) | `assets/cop-scanner-en.json` |
+| French | `fr` | ✅ Official (100%) | `assets/cop-scanner-fr.json` |
+| *Your language?* | `xx` | 🤝 PR welcome! | See [TRANSLATING.md](TRANSLATING.md) |
+
+---
+
+## Building from Source
+
+### Prerequisites
+- Windows 10/11
+- **MSVC 2022 Build Tools** (x64) + Windows SDK 10
+- **Python 3.10+** (optional, for translator tools and dictionary regeneration)
+
+### Commands
 
 ```powershell
-# Compiler les tests unitaires, les lancer et compiler le plugin .asi
+# Run unit tests (15/15) and build build\cop-scanner-subtitles.asi
 .\build.ps1
 
-# Compiler, tester et installer dans C:\Users\kaoth\AppData\Local\VODKA\plugins\
-.\build.ps1 -Install
+# Build, test, and install a specific edition into VODKA\plugins\
+.\build.ps1 -Install -Lang en
+.\build.ps1 -Install -Lang fr
 
-# Forcer aussi le remplacement de cop-scanner-subtitles.ini si déjà présent
-.\build.ps1 -Install -ForceConfig
+# Also overwrite an existing cop-scanner-subtitles.ini
+.\build.ps1 -Install -Lang fr -ForceConfig
+
+# Build and generate both release zips in dist\
+.\build.ps1 -Package
 ```
 
-## Architecture (`v0.5.0`)
+### Architecture Overview
 
-- **Hooks natifs x64 via MinHook** ([scanner_hooks.cpp](src/scanner_hooks.cpp)) sur les 6 points vérifiés de `game_scarlett_master.exe` (`1.0.2.1`) :
-  - `ResolvePhrase` (`0x366900`)
-  - `StartPlayback` (`0x364940`) — déclenche uniquement sur la transition stricte `prev_state != 5 -> new_state == 5` (évite les faux départs sur `-> 4` et les doublons `5 -> 5`), lit le routage audio (`bus_mode` à `+0xB4`, `channel` à `+0xC0`)
-  - `CancelAllReports` (`0x23FC580`) — annule le sous-titre actif, la file différée (`pending`) et les sous-titres planifiés (`scheduled`)
-  - `ResolveSpeechContext` (`0x2438570`) — capture en direct la transcription anglaise exacte en RAM + `sound_hash` 64 bits
-  - `AppendResolvedPhrase` (`0x1A205C0`) — capture la voix (`Core.Dispatch.Dispatch_Central`, `Core.Dispatch.Dispatch_Heli`, etc.), le `delay_ms` de pré-délai audio et lie `sound_hash` au texte
-  - `UpdateScannerEmitter` (`0xB99F80`) — suit l'état actif en temps réel des récepteurs `ScannerFE` (radio joueur) et `ScannerPos` (radios spatialisées PNJ / véhicules) pour masquer les dialogues inaudibles émis loin du joueur
-- **Synchronisation audio & filtre d'audibilité (`SubtitleController`)** ([subtitle_controller.cpp](src/subtitle_controller.cpp)) :
-  - Les phrases possédant un `delay_ms > 0` (`audSoundInitParams + 0xF8`) sont planifiées via `submit_delayed()` afin d'apparaître au moment où la voix démarre réellement (au lieu de plusieurs secondes en avance).
-  - Avant affichage (immédiat, retardé ou différé après dialogue de mission), le filtre `is_audible` vérifie que le bus audio correspondant (`ScannerFE` par défaut, et optionnellement `ScannerPos`) est réellement actif.
-- **Moteur EN → FR (`cop-scanner-dict.v2`)** ([dictionary.cpp](src/dictionary.cpp)) :
-  - Correspondances exactes (`exact`, insensibles à la casse).
-  - Templates dynamiques (`templates`, triés par spécificité) avec backtracking sur les slots multi-mots adjacents (`{a color} {automobile class}`) et tolérance du point final ajouté au runtime.
-  - Validation stricte des slots fermés : un template dont un slot fermé n'est pas reconnu est rejeté au lieu de produire une phrase mixte EN/FR (seul `unit name` reste hybride pour les indicatifs dynamiques comme `7-2-4`).
-  - Prépositions françaises automatiques pour les lieux (`in Vice-Dale County` → `dans le Vice-Dale County`, `in Bayside` → `à Bayside`, `on Goose Key` → `sur Goose Key`, `on the Rialto Islands` → `sur les Rialto Islands`, `Downtown` → `en centre-ville`, `at the hospital in Bayside` → `à l'hôpital à Bayside`, `near ... on ...` → `près de ... sur ...`) et contractions (`à le` → `au`, `de le` → `du`, `de un` → `d'un`) sans altérer les pronoms COD (`de le flasher`, `de les flasher`).
-- **Pipeline de traduction (`tools/`)** :
-  - `python tools/extract_corpus.py` — extrait les phrases, templates et slots depuis les dumps RAM locaux `speech-scanner-dump.json` (Dispatch) et `speech-scanner-dump-heli.json` (VCPD Helicopter), tous deux ignorés par Git.
-  - `python tools/build_dictionary.py` — fusionne `tools/translations/*.json` (Dispatch + Hélico), aplatit les slots véhicules composites, vérifie 100 % de couverture et l'intégrité de chaque placeholder `{...}`, puis génère `assets/cop-scanner-fr.json`.
+The plugin installs **6 verified x64 MinHook detours** on `game_scarlett_master.exe` (`1.0.2.1`), using signature scanning (each pattern uniquely matches `n=1` across `.text`):
 
-## Fichiers installés dans `VODKA\plugins\`
+| Hook | RVA (`1.0.2.1`) | Purpose |
+|------|----------------|---------|
+| `ResolvePhrase` | `0x366900` | Captures phrase context hash, category, and pre-delay fallback |
+| `StartPlayback` | `0x364940` | Triggers strictly on `prev_state != 5 -> new_state == 5`; reads `bus_mode` (`+0xB4`) & `channel` (`+0xC0`) |
+| `CancelAllReports` | `0x23FC580` | Cancels active, deferred, and scheduled subtitles |
+| `ResolveSpeechContext` | `0x2438570` | Reads exact expanded English text + 64-bit `sound_hash` from RAM |
+| `AppendResolvedPhrase` | `0x1A205C0` | Captures voice role (`Dispatch_Central` / `Dispatch_Heli`) and audio `delay_ms` |
+| `UpdateScannerEmitter` | `0xB99F80` | Tracks live `ScannerFE` / `ScannerPos` handle activity for audibility filtering |
 
-- `cop-scanner-subtitles.asi` — Plugin natif C++20 (autonome, dépend uniquement de `KERNEL32.dll`).
-- `cop-scanner-subtitles.ini` — Configuration (activation, préfixes `[Dispatch]` / `[Police]` / `[Hélico]`, durées, logs).
-- `cop-scanner-fr.json` — Dictionnaire FR complet (Dispatch, Commentary & VCPD Helicopter : 695 phrases exactes, 1 742 templates, 91 groupes de vocabulaire / 1 580 valeurs).
-- `cop-scanner-subtitles.log` — Journal créé quand `debug_log = true` (peut être passé à `false` une fois satisfait).
+No copyrighted Rockstar game files, audio assets, or RAM dumps are included in this repository.
 
-## Options principales (`cop-scanner-subtitles.ini`)
+---
 
-| Clé | Défaut | Description |
-|-----|--------|-------------|
-| `enabled` | `true` | Active/désactive le plugin |
-| `show_speaker_prefix` | `true` | Ajoute `[Dispatch]`, `[Police]`, `[Hélico]` devant le sous-titre |
-| `prefix_dispatch` | `[Dispatch]` | Préfixe pour les voix dispatch |
-| `prefix_officer` | `[Police]` | Préfixe pour les unités au sol |
-| `prefix_heli` | `[Hélico]` | Préfixe pour le soutien aérien |
-| `prefix_default` | `[Radio Police]` | Préfixe si le rôle de la voix n'est pas encore classé |
-| `dictionary_file` | `cop-scanner-fr.json` | Nom ou chemin du dictionnaire JSON |
-| `min_duration_ms` | `2500` | Durée minimale d'affichage |
-| `max_duration_ms` | `9000` | Durée maximale d'affichage |
-| `ms_per_char` | `65` | Temps ajouté par caractère UTF-8 |
-| `only_when_audible` | `true` | N'affiche que si le canal audio du joueur (`ScannerFE`) est réellement actif |
-| `include_nearby_npc_radio` | `false` | Inclut aussi les radios spatialisées des PNJ / véhicules de police à proximité (`ScannerPos`) |
-| `debug_log` | `true` | Journalise les phrases capturées et génère les dumps `speech-scanner-dump*.json` |
-| `debug_show_unmapped` | `false` | Affiche aussi les lignes non traduites en jeu (diagnostic uniquement) |
+## License
 
-## Priorité aux dialogues de mission
-
-Le plugin vérifie `AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING` et `hudSubtitleCount()`. Il n'écrase jamais un sous-titre officiel et efface immédiatement le sien si un dialogue de mission démarre.
+Released under the [MIT License](LICENSE). Vendored [MinHook](third_party/minhook/LICENSE.txt) remains under the BSD 2-Clause License.

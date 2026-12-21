@@ -1,0 +1,17 @@
+{
+  "schema": "cop-scanner-dict.v2",
+  "language": "en",
+  "passthrough": true,
+  "notes": "English edition for GTA 6 1.0.2.1 Cop Scanner. Displays the game's live RAM transcripts verbatim inside the native bottom subtitle bar. Add optional entries to 'exact' to override specific lines.",
+  "voices": {
+    "0x835CDDD7": "dispatch",
+    "0x0000E53A": "dispatch",
+    "0x0000E537": "dispatch",
+    "0x0000E536": "heli"
+  },
+  "exact": {},
+  "slots": {},
+  "templates": [],
+  "phrases": {},
+  "sentences": {}
+}
