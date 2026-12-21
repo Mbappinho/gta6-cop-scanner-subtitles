@@ -59,6 +59,7 @@ private:
     // v2 EN -> FR tables
     std::unordered_map<std::string, std::string> exact_;
     std::unordered_map<std::string, std::unordered_map<std::string, std::string>> slots_;
+    std::unordered_map<std::string, std::vector<std::string>> slot_keys_by_len_;
     std::vector<CompiledTemplate> templates_;
 };
 

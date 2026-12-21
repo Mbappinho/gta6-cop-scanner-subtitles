@@ -7,3 +7,6 @@ build/
 extracted/
 *.wav
 *.opus
+tools/input/
+speech-scanner-dump*.json
+

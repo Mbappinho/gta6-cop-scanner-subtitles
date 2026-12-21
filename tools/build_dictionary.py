@@ -1,0 +1,151 @@
+"""Merge translated French shards in tools/translations/ into assets/cop-scanner-fr.json
+and validate 100% coverage against the local RAM dump (speech-scanner-dump.json).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DUMP_PATH = Path(r"C:\Users\kaoth\AppData\Local\VODKA\plugins\speech-scanner-dump.json")
+I18N_DIR = ROOT / "build" / "i18n"
+TRANS_DIR = ROOT / "tools" / "translations"
+OUT_PATH = ROOT / "assets" / "cop-scanner-fr.json"
+
+PLACEHOLDER_RE = re.compile(r"\{([^}]+)\}")
+
+
+def load_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main() -> None:
+    vocab_en: dict[str, list[str]] = load_json(I18N_DIR / "vocab_en.json")
+    exact_en: list[str] = load_json(I18N_DIR / "exact_en_0.json") + load_json(I18N_DIR / "exact_en_1.json")
+    templates_en: list[str] = []
+    for i in range(4):
+        templates_en.extend(load_json(I18N_DIR / f"templates_en_{i}.json"))
+
+    vocab_fr: dict[str, dict[str, str]] = load_json(TRANS_DIR / "vocab_fr.json")
+    exact_fr: dict[str, str] = {}
+    for i in range(2):
+        exact_fr.update(load_json(TRANS_DIR / f"exact_fr_{i}.json"))
+
+    templates_fr_map: dict[str, str] = {}
+    for i in range(4):
+        for k, v in load_json(TRANS_DIR / f"templates_fr_{i}.json").items():
+            # Normalize adjacent placeholders ("}{" -> "} {") to match runtime engine spacing
+            norm_k = k.replace("}{", "} {")
+            templates_fr_map[norm_k] = v
+            templates_fr_map.setdefault(k, v)
+
+    errors: list[str] = []
+
+    # 1. Validate vocab coverage
+    for slot, vals in vocab_en.items():
+        if slot not in vocab_fr:
+            errors.append(f"Missing vocab slot: {slot!r}")
+            continue
+        grp = vocab_fr[slot]
+        for v in vals:
+            if v not in grp:
+                errors.append(f"Missing vocab value: {slot!r}[{v!r}]")
+            elif not str(grp[v]).strip():
+                errors.append(f"Empty vocab value: {slot!r}[{v!r}]")
+
+    # 2. Flatten recursive vocab slots so C++ matcher sees all composite classes directly
+    def merge_into(dst_slot: str, src_slots: list[str]) -> None:
+        merged = dict(vocab_fr.get(dst_slot, {}))
+        for src in src_slots:
+            for k, v in vocab_fr.get(src, {}).items():
+                merged.setdefault(k, v)
+        if merged:
+            vocab_fr[dst_slot] = merged
+
+    merge_into("road vehicle class", ["automobile class", "motorcycle class", "special vehicle"])
+    merge_into("a road vehicle class", ["a automobile class", "a motorcycle class", "a special vehicle"])
+    merge_into("unit name", ["air unit name"])
+
+    # 3. Validate exact sentences coverage
+    clean_exact: dict[str, str] = {}
+    for s in exact_en:
+        if s not in exact_fr:
+            errors.append(f"Missing exact sentence: {s!r}")
+            continue
+        fr = str(exact_fr[s]).strip()
+        if not fr:
+            errors.append(f"Empty exact translation: {s!r}")
+            continue
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in fr):
+            errors.append(f"Control character in exact translation: {s!r}")
+        clean_exact[s] = fr
+
+    # Preserve extra observed Heli lines added to exact_fr_1.json
+    for k, v in exact_fr.items():
+        if k not in clean_exact:
+            fr = str(v).strip()
+            if fr and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in fr):
+                clean_exact[k] = fr
+
+    # 4. Validate templates coverage and placeholder integrity
+    templates_list: list[dict[str, str]] = []
+    for en in templates_en:
+        if en not in templates_fr_map:
+            errors.append(f"Missing template: {en!r}")
+            continue
+        fr = re.sub(r"\}\{", "} {", str(templates_fr_map[en]).strip())
+        if not fr:
+            errors.append(f"Empty template translation: {en!r}")
+            continue
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in fr):
+            errors.append(f"Control character in template translation: {en!r}")
+        en_slots = {p.lower() for p in PLACEHOLDER_RE.findall(en)}
+        fr_slots = {p.lower() for p in PLACEHOLDER_RE.findall(fr)}
+        unknown = fr_slots - en_slots
+        if unknown:
+            errors.append(f"Unknown placeholder(s) {sorted(unknown)} in FR for {en!r} -> {fr!r}")
+        missing = en_slots - fr_slots
+        if missing:
+            errors.append(f"Dropped placeholder(s) {sorted(missing)} in FR for {en!r} -> {fr!r}")
+        templates_list.append({"en": en, "fr": fr})
+
+    if errors:
+        print(f"VALIDATION FAILED ({len(errors)} errors):")
+        for e in errors[:40]:
+            print("  -", e)
+        raise SystemExit(1)
+
+    # Also build a deterministic output dict
+    output = {
+        "schema": "cop-scanner-dict.v2",
+        "language": "fr",
+        "notes": (
+            "Full French dictionary for GTA 6 1.0.2.1 Cop Scanner (Dispatch & Commentary). "
+            "Generated by tools/build_dictionary.py from translated shards."
+        ),
+        "voices": {
+            "0x835CDDD7": "dispatch",
+            "0x0000E53A": "dispatch",
+            "0x0000E537": "dispatch",
+            "0x0000E536": "heli",
+        },
+        "exact": dict(sorted(clean_exact.items())),
+        "slots": dict(sorted(vocab_fr.items())),
+        "templates": templates_list,
+        "phrases": {},
+        "sentences": {},
+    }
+
+    OUT_PATH.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"SUCCESS: wrote {OUT_PATH}")
+    print(f"  voices={len(output['voices'])}")
+    print(f"  exact={len(output['exact'])}")
+    print(f"  templates={len(output['templates'])}")
+    print(f"  slot_groups={len(output['slots'])} ({sum(len(g) for g in output['slots'].values())} values)")
+    print(f"  size={OUT_PATH.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

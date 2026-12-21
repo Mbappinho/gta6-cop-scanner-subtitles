@@ -405,47 +405,172 @@ bool compile_template(std::string_view en_pattern,
     return true;
 }
 
-bool match_template(const CompiledTemplate& tmpl,
-                    std::string_view input_orig,
-                    std::string_view input_low,
-                    std::vector<std::string_view>& captured) {
-    captured.clear();
-    const size_t nslots = tmpl.slot_names.size();
-    const std::string& prefix = tmpl.literals_lower[0];
-    if (input_low.size() < prefix.size() || input_low.substr(0, prefix.size()) != prefix) {
+bool match_template_rec(
+    const CompiledTemplate& tmpl,
+    size_t slot_idx,
+    size_t cur,
+    std::string_view input_orig,
+    std::string_view input_low,
+    const std::unordered_map<std::string, std::vector<std::string>>& slot_keys_by_len,
+    std::vector<std::string_view>& captured) {
+    if (slot_idx >= tmpl.slot_names.size() || slot_idx >= 8) {
         return false;
     }
 
-    size_t cur = prefix.size();
-    for (size_t i = 0; i < nslots; ++i) {
-        const std::string& next_lit = tmpl.literals_lower[i + 1];
-        if (i + 1 == nslots) {
-            // Final slot must end cleanly with final literal
-            if (input_low.size() < cur + next_lit.size()) return false;
-            if (!next_lit.empty()) {
-                const size_t end_pos = input_low.size() - next_lit.size();
-                if (end_pos <= cur) return false;
-                if (input_low.substr(end_pos) != next_lit) return false;
-                captured.push_back(input_orig.substr(cur, end_pos - cur));
-            } else {
-                if (cur >= input_low.size()) return false;
-                captured.push_back(input_orig.substr(cur));
+    const std::string& slot_name = tmpl.slot_names[slot_idx];
+    const std::string& next_lit = tmpl.literals_lower[slot_idx + 1];
+    const bool is_last = (slot_idx + 1 == tmpl.slot_names.size());
+
+    // Prefer longest-first dictionary prefix matching when the delimiter is absent or ambiguous.
+    if (next_lit.empty() || next_lit == " " || next_lit == ", ") {
+        const auto kit = slot_keys_by_len.find(slot_name);
+        if (kit != slot_keys_by_len.end()) {
+            for (const std::string& key : kit->second) {
+                if (key.empty() || cur + key.size() > input_low.size()) continue;
+                if (input_low.compare(cur, key.size(), key) != 0) continue;
+
+                const size_t after_key = cur + key.size();
+                if (is_last) {
+                    if (next_lit.empty()) {
+                        if (after_key == input_low.size()) {
+                            captured[slot_idx] = input_orig.substr(cur, key.size());
+                            return true;
+                        }
+                    } else if (after_key + next_lit.size() == input_low.size() &&
+                               input_low.compare(after_key, next_lit.size(), next_lit) == 0) {
+                        captured[slot_idx] = input_orig.substr(cur, key.size());
+                        return true;
+                    }
+                } else {
+                    if (next_lit.empty()) {
+                        captured[slot_idx] = input_orig.substr(cur, key.size());
+                        if (match_template_rec(tmpl, slot_idx + 1, after_key,
+                                               input_orig, input_low, slot_keys_by_len, captured)) {
+                            return true;
+                        }
+                    } else if (after_key + next_lit.size() <= input_low.size() &&
+                               input_low.compare(after_key, next_lit.size(), next_lit) == 0) {
+                        captured[slot_idx] = input_orig.substr(cur, key.size());
+                        if (match_template_rec(tmpl, slot_idx + 1, after_key + next_lit.size(),
+                                               input_orig, input_low, slot_keys_by_len, captured)) {
+                            return true;
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    // Fallback: literal anchor search with backtracking.
+    if (is_last) {
+        if (input_low.size() < cur + next_lit.size()) return false;
+        if (!next_lit.empty()) {
+            const size_t end_pos = input_low.size() - next_lit.size();
+            if (end_pos <= cur) return false;
+            if (input_low.compare(end_pos, next_lit.size(), next_lit) != 0) return false;
+            captured[slot_idx] = input_orig.substr(cur, end_pos - cur);
+        } else {
+            if (cur >= input_low.size()) return false;
+            captured[slot_idx] = input_orig.substr(cur);
+        }
+        return true;
+    }
+
+    if (next_lit.empty()) return false;
+    size_t search_pos = cur + 1;
+    while (search_pos < input_low.size()) {
+        const size_t found = input_low.find(next_lit, search_pos);
+        if (found == std::string_view::npos) break;
+        captured[slot_idx] = input_orig.substr(cur, found - cur);
+        if (match_template_rec(tmpl, slot_idx + 1, found + next_lit.size(),
+                               input_orig, input_low, slot_keys_by_len, captured)) {
             return true;
         }
-
-        if (next_lit.empty()) return false;
-        const size_t found = input_low.find(next_lit, cur + 1);
-        if (found == std::string_view::npos) return false;
-        captured.push_back(input_orig.substr(cur, found - cur));
-        cur = found + next_lit.size();
+        search_pos = found + 1;
     }
     return false;
 }
 
+bool match_template(
+    const CompiledTemplate& tmpl,
+    std::string_view input_orig,
+    std::string_view input_low,
+    const std::unordered_map<std::string, std::vector<std::string>>& slot_keys_by_len,
+    std::vector<std::string_view>& captured) {
+    if (tmpl.slot_names.empty() || tmpl.slot_names.size() > 8) return false;
+    const std::string& prefix = tmpl.literals_lower[0];
+    if (input_low.size() < prefix.size() || input_low.compare(0, prefix.size(), prefix) != 0) {
+        return false;
+    }
+    captured.assign(tmpl.slot_names.size(), {});
+    return match_template_rec(tmpl, 0, prefix.size(),
+                              input_orig, input_low, slot_keys_by_len, captured);
+}
+
 bool is_location_slot(std::string_view slot_name) {
     return slot_name == "location" || slot_name == "area" || slot_name == "street" ||
-           slot_name == "address" || slot_name == "unit";
+           slot_name == "street crossing" || slot_name == "address" || slot_name == "unit" ||
+           slot_name == "in area" || slot_name == "in location" ||
+           slot_name == "at location" || slot_name == "near location" ||
+           slot_name == "building name on street" ||
+           slot_name == "specific building - enterable only" ||
+           slot_name == "specific building with address - enterable only" ||
+           slot_name == "compound location";
+}
+
+bool starts_with_ci(std::string_view sv, std::string_view prefix_lower) {
+    if (sv.size() < prefix_lower.size()) return false;
+    return to_lower_ascii(sv.substr(0, prefix_lower.size())) == prefix_lower;
+}
+
+bool ends_with_ci(std::string_view sv, std::string_view suffix_lower) {
+    if (sv.size() < suffix_lower.size()) return false;
+    return to_lower_ascii(sv.substr(sv.size() - suffix_lower.size())) == suffix_lower;
+}
+
+std::string translate_location_value(std::string_view slot_name, std::string val) {
+    if (slot_name == "in area" || slot_name == "in location" ||
+        slot_name == "at location" || slot_name == "near location") {
+        if (starts_with_ci(val, "in ")) {
+            std::string area = trim_sv(std::string_view(val).substr(3));
+            replace_all_case_insensitive(area, " on ", " sur ");
+            replace_all_case_insensitive(area, " and ", " et ");
+            if (ends_with_ci(area, "county")) {
+                return "dans le " + area;
+            }
+            return "à " + area;
+        }
+        if (starts_with_ci(val, "at the ")) {
+            std::string place = trim_sv(std::string_view(val).substr(7));
+            replace_all_case_insensitive(place, " on ", " sur ");
+            replace_all_case_insensitive(place, " and ", " et ");
+            return "à " + place;
+        }
+        if (starts_with_ci(val, "at ")) {
+            std::string place = trim_sv(std::string_view(val).substr(3));
+            replace_all_case_insensitive(place, " on ", " sur ");
+            replace_all_case_insensitive(place, " and ", " et ");
+            return "à " + place;
+        }
+        if (starts_with_ci(val, "near ")) {
+            std::string place = trim_sv(std::string_view(val).substr(5));
+            replace_all_case_insensitive(place, " on ", " sur ");
+            replace_all_case_insensitive(place, " and ", " et ");
+            return "près de " + place;
+        }
+    }
+    replace_all_case_insensitive(val, " on ", " sur ");
+    replace_all_case_insensitive(val, " and ", " et ");
+    return val;
+}
+
+void cleanup_french_contractions(std::string& s) {
+    replace_all_case_insensitive(s, " de un ", " d'un ");
+    replace_all_case_insensitive(s, " de une ", " d'une ");
+    replace_all_case_insensitive(s, " à le ", " au ");
+    replace_all_case_insensitive(s, " à les ", " aux ");
+    replace_all_case_insensitive(s, " de le ", " du ");
+    replace_all_case_insensitive(s, " de les ", " des ");
 }
 
 std::string substitute_fr_template(std::string_view fr_pattern,
@@ -482,7 +607,9 @@ std::string substitute_fr_template(std::string_view fr_pattern,
         pos = close + 1;
     }
 
-    return cleanup_joined_text(out);
+    std::string cleaned = cleanup_joined_text(out);
+    cleanup_french_contractions(cleaned);
+    return cleaned;
 }
 
 }  // namespace
@@ -655,11 +782,27 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
                          return a.anchor_len > b.anchor_len;
                      });
 
+    // Build descending-length key lists per slot for unambiguous adjacent multi-word matching
+    std::unordered_map<std::string, std::vector<std::string>> next_slot_keys_by_len;
+    for (const auto& [slot_name, group] : next_slots) {
+        std::vector<std::string> keys;
+        keys.reserve(group.size());
+        for (const auto& [k, _] : group) {
+            keys.push_back(k);
+        }
+        std::sort(keys.begin(), keys.end(), [](const std::string& a, const std::string& b) {
+            if (a.size() != b.size()) return a.size() > b.size();
+            return a < b;
+        });
+        next_slot_keys_by_len[slot_name] = std::move(keys);
+    }
+
     voices_ = std::move(next_voices);
     phrases_ = std::move(next_phrases);
     sentences_ = std::move(next_sentences);
     exact_ = std::move(next_exact);
     slots_ = std::move(next_slots);
+    slot_keys_by_len_ = std::move(next_slot_keys_by_len);
     templates_ = std::move(next_templates);
     return true;
 }
@@ -726,11 +869,16 @@ std::optional<std::string> ScannerDictionary::translate_english(std::string_view
 
     std::vector<std::string_view> captured;
     std::vector<std::string> values;
+    std::optional<std::string> best_fallback;
+    size_t best_fallback_anchor = 0;
+
     for (const CompiledTemplate& tmpl : templates_) {
-        if (!match_template(tmpl, trimmed, low, captured)) continue;
+        if (!match_template(tmpl, trimmed, low, slot_keys_by_len_, captured)) continue;
 
         values.clear();
         values.reserve(captured.size());
+        bool all_known_slots_mapped = true;
+
         for (size_t i = 0; i < captured.size(); ++i) {
             const std::string& slot_name = tmpl.slot_names[i];
             std::string val = trim_sv(captured[i]);
@@ -743,20 +891,29 @@ std::optional<std::string> ScannerDictionary::translate_english(std::string_view
                     values.push_back(vit->second);
                     continue;
                 }
+                all_known_slots_mapped = false;
             }
 
             if (is_location_slot(slot_name)) {
-                replace_all_case_insensitive(val, " on ", " sur ");
-                replace_all_case_insensitive(val, " and ", " et ");
+                val = translate_location_value(slot_name, std::move(val));
             }
             values.push_back(std::move(val));
         }
 
         std::string result = substitute_fr_template(tmpl.fr_pattern, tmpl.slot_names, values);
-        if (!result.empty()) return result;
+        if (result.empty()) continue;
+
+        // Immediately return the most specific match where every known slot resolved cleanly
+        if (all_known_slots_mapped) {
+            return result;
+        }
+        if (!best_fallback.has_value() || tmpl.anchor_len > best_fallback_anchor) {
+            best_fallback = std::move(result);
+            best_fallback_anchor = tmpl.anchor_len;
+        }
     }
 
-    return std::nullopt;
+    return best_fallback;
 }
 
 std::optional<std::string> ScannerDictionary::translate_english_list(

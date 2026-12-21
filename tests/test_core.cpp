@@ -287,6 +287,104 @@ void test_dictionary_v2_desc_slots() {
     CHECK(*res == "Le suspect est athlétique, dans la vingtaine.");
 }
 
+void test_dictionary_v2_adjacent_slots_and_prepositions() {
+    const char* json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "slots": {
+            "a color": {
+                "a blue": "bleu",
+                "a light blue": "bleu clair"
+            },
+            "automobile class": {
+                "sports car": "sportive",
+                "classic sports car": "sportive classique"
+            },
+            "direction bound": {
+                "northbound": "direction nord"
+            },
+            "a crime": {
+                "an armed assault": "une agression armée"
+            }
+        },
+        "templates": [
+            {
+                "en": "Suspect is driving {a color} {automobile class} traveling {direction bound}.",
+                "fr": "Le suspect conduit une {automobile class} {a color}, {direction bound}."
+            },
+            {
+                "en": "Reports of {a crime} {in area}.",
+                "fr": "Signalements d'{a crime} {in area}."
+            },
+            {
+                "en": "Activity {near location}.",
+                "fr": "Activité {near location}."
+            },
+            {
+                "en": "Units going {at location}.",
+                "fr": "Unités en route vers {at location}."
+            },
+            {
+                "en": "Go to {area} in {street}.",
+                "fr": "Allez à {area} sur {street}."
+            }
+        ],
+        "exact": {
+            "Go to le QG.": "Direction à le QG.",
+            "Report of un vol.": "Signalement de un vol.",
+            "Leave de le secteur.": "Quittez de le secteur."
+        }
+    })";
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(dict.load_from_string(json, &err));
+    CHECK(err.empty());
+
+    // Multi-word adjacent slot splitting (longest-first: "a light blue" + "classic sports car")
+    const auto r1 = dict.translate_english(
+        "Suspect is driving a light blue classic sports car traveling Northbound.");
+    CHECK(r1.has_value());
+    CHECK(*r1 == "Le suspect conduit une sportive classique bleu clair, direction nord.");
+
+    // {in area} preposition handling: County vs city
+    const auto r2 = dict.translate_english("Reports of an armed assault in Vice-Dale County.");
+    CHECK(r2.has_value());
+    CHECK(*r2 == "Signalements d'une agression armée dans le Vice-Dale County.");
+
+    const auto r3 = dict.translate_english("Reports of an armed assault in Bayside.");
+    CHECK(r3.has_value());
+    CHECK(*r3 == "Signalements d'une agression armée à Bayside.");
+
+    // {near location} preposition & address connectors
+    const auto r4 = dict.translate_english("Activity near Ocean View Hotel on Shore Dr.");
+    CHECK(r4.has_value());
+    CHECK(*r4 == "Activité près de Ocean View Hotel sur Shore Dr.");
+
+    // Backtracking when literal " in " appears twice
+    const auto r5 = dict.translate_english("Go to Inn in Little Cuba in Main St.");
+    CHECK(r5.has_value());
+
+    // French contraction cleanup via template substitution
+    const char* json_c = R"({
+        "schema": "cop-scanner-dict.v2",
+        "slots": {
+            "x": {"one": "le secteur"},
+            "y": {"two": "un suspect"}
+        },
+        "templates": [
+            {"en": "Go {x} with {y}.", "fr": "Allez à {x} près de {y}."},
+            {"en": "Look {x}.", "fr": "Vérifiez de {x}."}
+        ]
+    })";
+    copsub::ScannerDictionary dc;
+    CHECK(dc.load_from_string(json_c, &err));
+    const auto rc1 = dc.translate_english("Go one with two.");
+    CHECK(rc1.has_value());
+    CHECK(*rc1 == "Allez au secteur près d'un suspect.");
+    const auto rc2 = dc.translate_english("Look one.");
+    CHECK(rc2.has_value());
+    CHECK(*rc2 == "Vérifiez du secteur.");
+}
+
 void test_dictionary_unicode_and_malformed() {
     copsub::ScannerDictionary dict;
     std::string err;
@@ -421,6 +519,7 @@ int main() {
     run_test("dictionary_lookup_and_roles", test_dictionary_lookup_and_roles);
     run_test("dictionary_v2_exact_slots_templates", test_dictionary_v2_exact_slots_templates);
     run_test("dictionary_v2_desc_slots", test_dictionary_v2_desc_slots);
+    run_test("dictionary_v2_adjacent_slots_and_prepositions", test_dictionary_v2_adjacent_slots_and_prepositions);
     run_test("dictionary_unicode_and_malformed", test_dictionary_unicode_and_malformed);
     run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
     run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);

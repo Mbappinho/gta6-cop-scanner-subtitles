@@ -65,9 +65,17 @@ public:
     static uint32_t take_dropped_count();
 
     static bool has_speech_table();
+    static bool has_heli_table();
     static bool dump_speech_table_to_file(const std::filesystem::path& out_path,
                                           size_t* out_entries = nullptr,
                                           size_t* out_variants = nullptr);
+    static bool dump_heli_table_to_file(const std::filesystem::path& out_path,
+                                        size_t* out_entries = nullptr,
+                                        size_t* out_variants = nullptr);
+    static bool dump_speech_table_at(uintptr_t table_ptr,
+                                     const std::filesystem::path& out_path,
+                                     size_t* out_entries = nullptr,
+                                     size_t* out_variants = nullptr);
 };
 
 }  // namespace copsub

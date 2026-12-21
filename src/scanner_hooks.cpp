@@ -103,6 +103,8 @@ void* g_target_append_phrase = nullptr;
 bool g_mh_initialized = false;
 std::atomic<bool> g_hooks_active{false};
 std::atomic<uintptr_t> g_speech_table_ptr{0};
+std::atomic<uintptr_t> g_heli_table_ptr{0};
+constexpr uintptr_t kHeliTableOffsetFromDispatch = 0x1A8;
 
 // Pure POD / SEH-only readers (no C++ objects with destructors in SEH frames)
 bool safe_read_cstr(const char* src, char* out, size_t out_cap) noexcept {
@@ -461,14 +463,20 @@ bool __fastcall hook_resolve_speech_ctx(void* table,
     uint32_t ctx_hash = 0;
     uint32_t table_cap = 0;
     if (active) {
-        if (table != nullptr && g_speech_table_ptr.load(std::memory_order_relaxed) == 0) {
-            uintptr_t expected = 0;
-            g_speech_table_ptr.compare_exchange_strong(
-                expected, reinterpret_cast<uintptr_t>(table), std::memory_order_release);
-        }
         safe_read_u32(static_cast<const uint32_t*>(query_ctx), &ctx_hash);
         uintptr_t unused_entries = 0;
         safe_read_table_header(reinterpret_cast<uintptr_t>(table), nullptr, nullptr, &table_cap, &unused_entries);
+        if (table != nullptr) {
+            if (table_cap == 512 && g_heli_table_ptr.load(std::memory_order_relaxed) == 0) {
+                uintptr_t expected = 0;
+                g_heli_table_ptr.compare_exchange_strong(
+                    expected, reinterpret_cast<uintptr_t>(table), std::memory_order_release);
+            } else if (table_cap != 512 && g_speech_table_ptr.load(std::memory_order_relaxed) == 0) {
+                uintptr_t expected = 0;
+                g_speech_table_ptr.compare_exchange_strong(
+                    expected, reinterpret_cast<uintptr_t>(table), std::memory_order_release);
+            }
+        }
     }
 
     const bool ok = g_orig_resolve_speech_ctx(table, out_sound_hash, out_at_string, query_ctx);
@@ -530,6 +538,7 @@ HookInstallReport ScannerHooks::install(uintptr_t game_base) {
     HookInstallReport report{};
     g_ring.reset();
     g_speech_table_ptr.store(0, std::memory_order_release);
+    g_heli_table_ptr.store(0, std::memory_order_release);
 
     if (!g_mh_initialized) {
         const MH_STATUS st = MH_Initialize();
@@ -634,6 +643,7 @@ void ScannerHooks::uninstall() {
     remove_one(g_target_append_phrase, reinterpret_cast<void**>(&g_orig_append_phrase));
 
     g_speech_table_ptr.store(0, std::memory_order_release);
+    g_heli_table_ptr.store(0, std::memory_order_release);
 
     if (g_mh_initialized) {
         MH_Uninitialize();
@@ -653,13 +663,38 @@ bool ScannerHooks::has_speech_table() {
     return g_speech_table_ptr.load(std::memory_order_acquire) != 0;
 }
 
+bool ScannerHooks::has_heli_table() {
+    if (g_heli_table_ptr.load(std::memory_order_acquire) != 0) return true;
+    return g_speech_table_ptr.load(std::memory_order_acquire) != 0;
+}
+
 bool ScannerHooks::dump_speech_table_to_file(const std::filesystem::path& out_path,
                                              size_t* out_entries,
                                              size_t* out_variants) {
+    return dump_speech_table_at(g_speech_table_ptr.load(std::memory_order_acquire),
+                                out_path, out_entries, out_variants);
+}
+
+bool ScannerHooks::dump_heli_table_to_file(const std::filesystem::path& out_path,
+                                           size_t* out_entries,
+                                           size_t* out_variants) {
+    uintptr_t ptr = g_heli_table_ptr.load(std::memory_order_acquire);
+    if (ptr == 0) {
+        const uintptr_t dispatch_ptr = g_speech_table_ptr.load(std::memory_order_acquire);
+        if (dispatch_ptr != 0) {
+            ptr = dispatch_ptr + kHeliTableOffsetFromDispatch;
+        }
+    }
+    return dump_speech_table_at(ptr, out_path, out_entries, out_variants);
+}
+
+bool ScannerHooks::dump_speech_table_at(uintptr_t table_ptr,
+                                        const std::filesystem::path& out_path,
+                                        size_t* out_entries,
+                                        size_t* out_variants) {
     if (out_entries) *out_entries = 0;
     if (out_variants) *out_variants = 0;
 
-    const uintptr_t table_ptr = g_speech_table_ptr.load(std::memory_order_acquire);
     if (table_ptr == 0) return false;
 
     uint32_t slot_cap = 0;

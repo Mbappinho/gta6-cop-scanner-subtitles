@@ -149,7 +149,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.2.0 (Milestone 2A EN->FR); ini=" + ini_path.string());
+    write_log("startup v0.3.0 (Milestone 2B full FR + heli dumper); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -230,6 +230,7 @@ void script_main() {
     events.reserve(128);
     uint64_t last_prune_ms = GetTickCount64();
     bool dumped_table = false;
+    bool dumped_heli_table = false;
 
     while (!g_stopping.load(std::memory_order_relaxed)) {
         const uint64_t now_ms = GetTickCount64();
@@ -401,20 +402,39 @@ void script_main() {
             }
         }
 
-        // One-shot dump of the full in-memory SpeechScanner English transcript table
+        // One-shot dump of both SpeechScanner tables (Dispatch cap=1024, Heli cap=512)
         if (cfg.debug_log && !dumped_table && copsub::ScannerHooks::has_speech_table()) {
             dumped_table = true;
             const auto dump_path = g_plugin_dir / L"speech-scanner-dump.json";
-            size_t n_entries = 0;
-            size_t n_variants = 0;
-            if (copsub::ScannerHooks::dump_speech_table_to_file(dump_path, &n_entries, &n_variants)) {
-                char buf[160];
-                std::snprintf(buf, sizeof(buf),
-                              "dumped speech-scanner-dump.json: entries=%zu variants=%zu",
-                              n_entries, n_variants);
-                write_log(buf);
-            } else {
-                write_log("ERROR: failed to dump speech-scanner-dump.json");
+            if (!std::filesystem::exists(dump_path)) {
+                size_t n_entries = 0;
+                size_t n_variants = 0;
+                if (copsub::ScannerHooks::dump_speech_table_to_file(dump_path, &n_entries, &n_variants)) {
+                    char buf[160];
+                    std::snprintf(buf, sizeof(buf),
+                                  "dumped speech-scanner-dump.json: entries=%zu variants=%zu",
+                                  n_entries, n_variants);
+                    write_log(buf);
+                } else {
+                    write_log("ERROR: failed to dump speech-scanner-dump.json");
+                }
+            }
+        }
+        if (cfg.debug_log && !dumped_heli_table && copsub::ScannerHooks::has_heli_table()) {
+            dumped_heli_table = true;
+            const auto heli_dump_path = g_plugin_dir / L"speech-scanner-dump-heli.json";
+            if (!std::filesystem::exists(heli_dump_path)) {
+                size_t n_entries = 0;
+                size_t n_variants = 0;
+                if (copsub::ScannerHooks::dump_heli_table_to_file(heli_dump_path, &n_entries, &n_variants)) {
+                    char buf[160];
+                    std::snprintf(buf, sizeof(buf),
+                                  "dumped speech-scanner-dump-heli.json: entries=%zu variants=%zu",
+                                  n_entries, n_variants);
+                    write_log(buf);
+                } else {
+                    write_log("ERROR: failed to dump speech-scanner-dump-heli.json");
+                }
             }
         }
 

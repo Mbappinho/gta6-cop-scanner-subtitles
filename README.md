@@ -6,6 +6,7 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 
 - **VODKA** avec **VISE `0.9.0`** (`C:\Users\kaoth\AppData\Local\VODKA`).
 - **MSVC 2022 Build Tools** (x64) + Windows SDK 10 pour compiler le plugin `.asi`.
+- **Python 3.10+** (optionnel, uniquement pour régénérer le dictionnaire avec `tools/`).
 
 ## Compilation et installation
 
@@ -20,12 +21,28 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 .\build.ps1 -Install -ForceConfig
 ```
 
+## Architecture (`v0.3.0`)
+
+- **Hooks natifs x64 via MinHook** ([scanner_hooks.cpp](src/scanner_hooks.cpp)) sur les 5 points vérifiés de `game_scarlett_master.exe` (`1.0.2.1`) :
+  - `ResolvePhrase` (`0x366900`)
+  - `StartPlayback` (`0x364940`)
+  - `CancelAllReports` (`0x23FC580`)
+  - `ResolveSpeechContext` (`0x2438570`) — capture en direct la transcription anglaise exacte en RAM + `sound_hash` 64 bits
+  - `AppendResolvedPhrase` (`0x1A205C0`) — capture la voix (`Core.Dispatch.Dispatch_Central`, `Core.Dispatch.Dispatch_Heli`, etc.) et lie `sound_hash` au texte
+- **Moteur EN → FR (`cop-scanner-dict.v2`)** ([dictionary.cpp](src/dictionary.cpp)) :
+  - Correspondances exactes (`exact`, insensibles à la casse).
+  - Templates dynamiques (`templates`, triés par spécificité) avec backtracking sur les slots multi-mots adjacents (`{a color} {automobile class}`).
+  - Prépositions françaises automatiques pour les lieux (`in Vice-Dale County` → `dans le Vice-Dale County`, `in Bayside` → `à Bayside`, `near ... on ...` → `près de ... sur ...`) et contractions (`à le` → `au`, `de le` → `du`, `de un` → `d'un`).
+- **Pipeline de traduction (`tools/`)** :
+  - `python tools/extract_corpus.py` — extrait les phrases, templates et slots depuis le dump RAM local `speech-scanner-dump.json` (ignoré par Git).
+  - `python tools/build_dictionary.py` — fusionne `tools/translations/*.json`, vérifie 100 % de couverture et l'intégrité de chaque placeholder `{...}`, puis génère `assets/cop-scanner-fr.json`.
+
 ## Fichiers installés dans `VODKA\plugins\`
 
-- `cop-scanner-subtitles.asi` — Plugin natif C++20 (hooks MinHook sur `audScannerSentence` + affichage via `ViceHook::hudSubtitle`).
+- `cop-scanner-subtitles.asi` — Plugin natif C++20 (autonome, dépend uniquement de `KERNEL32.dll`).
 - `cop-scanner-subtitles.ini` — Configuration (activation, préfixes `[Dispatch]` / `[Police]` / `[Hélico]`, durées, logs).
-- `cop-scanner-fr.json` — Dictionnaire UTF-8 des voix, fragments et phrases traduites en français.
-- `cop-scanner-subtitles.log` — Journal créé automatiquement quand `debug_log = true`.
+- `cop-scanner-fr.json` — Dictionnaire FR complet (Dispatch & Commentary : 585 phrases exactes, 1 116 templates, 76 groupes de vocabulaire + lignes hélico observées).
+- `cop-scanner-subtitles.log` — Journal créé quand `debug_log = true` (peut être passé à `false` une fois satisfait).
 
 ## Options principales (`cop-scanner-subtitles.ini`)
 
@@ -41,17 +58,8 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 | `min_duration_ms` | `2500` | Durée minimale d'affichage |
 | `max_duration_ms` | `9000` | Durée maximale d'affichage |
 | `ms_per_char` | `65` | Temps ajouté par caractère UTF-8 |
-| `debug_log` | `true` | Journalise les phrases et hashes capturés dans `cop-scanner-subtitles.log` |
-| `debug_show_unmapped` | `false` | Affiche aussi les hashes non traduits en jeu (diagnostic uniquement) |
-
-## Vérification du Jalon 1 (en jeu)
-
-1. Lance GTA 6 via VODKA (avec le *Cop Scanner* débloqué sur le téléphone).
-2. Déclenche un indice de recherche (ou écoute une annonce police).
-3. Vérifie dans `C:\Users\kaoth\AppData\Local\VODKA\plugins\cop-scanner-subtitles.log` :
-   - Les 3 hooks installés avec leurs RVAs (`ResolvePhrase`, `StartPlayback`, `CancelAllReports`).
-   - Les entrées `PLAY` listant les hashes `voice=0x...`, `ctx=0x...`, `cat=0x...`, `f4c=0x...` des phrases réellement jouées.
-4. Partage ce log pour valider la correspondance exacte avant de passer au **Jalon 2** (extraction depuis `audio.rpf`, transcription EN et traduction FR complète de `cop-scanner-fr.json`).
+| `debug_log` | `true` | Journalise les phrases capturées et génère les dumps `speech-scanner-dump*.json` |
+| `debug_show_unmapped` | `false` | Affiche aussi les lignes non traduites en jeu (diagnostic uniquement) |
 
 ## Priorité aux dialogues de mission
 
