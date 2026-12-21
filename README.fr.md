@@ -95,6 +95,7 @@ Aucun dump du jeu ni reverse engineering n'est nécessaire : consultez **[TRANSL
 |--------|------|--------|--------------|
 | Français | `fr` | ✅ Officiel (100 %) | `assets/cop-scanner-fr.json` |
 | Anglais | `en` | ✅ Officiel (passthrough) | `assets/cop-scanner-en.json` |
+| Chinois simplifié | `zh-cn` | ✅ Communautaire (100 %) | `assets/cop-scanner-zh-cn.json` |
 | *Votre langue ?* | `xx` | 🤝 PR bienvenue ! | Voir [TRANSLATING.md](TRANSLATING.md) |
 
 ---
