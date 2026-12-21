@@ -21,16 +21,18 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 .\build.ps1 -Install -ForceConfig
 ```
 
-## Architecture (`v0.4.0`)
+## Architecture (`v0.5.0`)
 
-- **Hooks natifs x64 via MinHook** ([scanner_hooks.cpp](src/scanner_hooks.cpp)) sur les 5 points vérifiés de `game_scarlett_master.exe` (`1.0.2.1`) :
+- **Hooks natifs x64 via MinHook** ([scanner_hooks.cpp](src/scanner_hooks.cpp)) sur les 6 points vérifiés de `game_scarlett_master.exe` (`1.0.2.1`) :
   - `ResolvePhrase` (`0x366900`)
-  - `StartPlayback` (`0x364940`) — déclenche uniquement sur la transition stricte `prev_state != 5 -> new_state == 5` (évite les faux départs sur `-> 4` et les doublons `5 -> 5`)
+  - `StartPlayback` (`0x364940`) — déclenche uniquement sur la transition stricte `prev_state != 5 -> new_state == 5` (évite les faux départs sur `-> 4` et les doublons `5 -> 5`), lit le routage audio (`bus_mode` à `+0xB4`, `channel` à `+0xC0`)
   - `CancelAllReports` (`0x23FC580`) — annule le sous-titre actif, la file différée (`pending`) et les sous-titres planifiés (`scheduled`)
   - `ResolveSpeechContext` (`0x2438570`) — capture en direct la transcription anglaise exacte en RAM + `sound_hash` 64 bits
   - `AppendResolvedPhrase` (`0x1A205C0`) — capture la voix (`Core.Dispatch.Dispatch_Central`, `Core.Dispatch.Dispatch_Heli`, etc.), le `delay_ms` de pré-délai audio et lie `sound_hash` au texte
-- **Synchronisation audio (`SubtitleController`)** ([subtitle_controller.cpp](src/subtitle_controller.cpp)) :
+  - `UpdateScannerEmitter` (`0xB99F80`) — suit l'état actif en temps réel des récepteurs `ScannerFE` (radio joueur) et `ScannerPos` (radios spatialisées PNJ / véhicules) pour masquer les dialogues inaudibles émis loin du joueur
+- **Synchronisation audio & filtre d'audibilité (`SubtitleController`)** ([subtitle_controller.cpp](src/subtitle_controller.cpp)) :
   - Les phrases possédant un `delay_ms > 0` (`audSoundInitParams + 0xF8`) sont planifiées via `submit_delayed()` afin d'apparaître au moment où la voix démarre réellement (au lieu de plusieurs secondes en avance).
+  - Avant affichage (immédiat, retardé ou différé après dialogue de mission), le filtre `is_audible` vérifie que le bus audio correspondant (`ScannerFE` par défaut, et optionnellement `ScannerPos`) est réellement actif.
 - **Moteur EN → FR (`cop-scanner-dict.v2`)** ([dictionary.cpp](src/dictionary.cpp)) :
   - Correspondances exactes (`exact`, insensibles à la casse).
   - Templates dynamiques (`templates`, triés par spécificité) avec backtracking sur les slots multi-mots adjacents (`{a color} {automobile class}`) et tolérance du point final ajouté au runtime.
@@ -61,6 +63,8 @@ Mod autonome pour **GTA 6 (`1.0.2.1`)** sur **VODKA + VISE `0.9.0`** qui affiche
 | `min_duration_ms` | `2500` | Durée minimale d'affichage |
 | `max_duration_ms` | `9000` | Durée maximale d'affichage |
 | `ms_per_char` | `65` | Temps ajouté par caractère UTF-8 |
+| `only_when_audible` | `true` | N'affiche que si le canal audio du joueur (`ScannerFE`) est réellement actif |
+| `include_nearby_npc_radio` | `false` | Inclut aussi les radios spatialisées des PNJ / véhicules de police à proximité (`ScannerPos`) |
 | `debug_log` | `true` | Journalise les phrases capturées et génère les dumps `speech-scanner-dump*.json` |
 | `debug_show_unmapped` | `false` | Affiche aussi les lignes non traduites en jeu (diagnostic uniquement) |
 

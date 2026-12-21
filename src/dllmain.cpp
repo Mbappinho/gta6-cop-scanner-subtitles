@@ -20,6 +20,14 @@
 namespace {
 
 constexpr uint64_t kSentenceStaleMs = 30000;
+constexpr uint64_t kEmitterActiveWindowMs = 500;
+
+void read_receiver_states(uint64_t now_ms, bool& out_fe_on, bool& out_pos_on) {
+    const uint64_t last_fe = copsub::ScannerHooks::last_fe_active_ms();
+    const uint64_t last_pos = copsub::ScannerHooks::last_pos_active_ms();
+    out_fe_on = (last_fe != 0 && now_ms >= last_fe && (now_ms - last_fe) <= kEmitterActiveWindowMs);
+    out_pos_on = (last_pos != 0 && now_ms >= last_pos && (now_ms - last_pos) <= kEmitterActiveWindowMs);
+}
 
 HMODULE g_module = nullptr;
 copsub::ViceHookApi g_vh;
@@ -109,6 +117,8 @@ struct AppendedDetail {
     uint32_t voice_hash = 0;
     uint64_t sound_hash = 0;
     uint32_t delay_ms = 0;
+    uint32_t bus_mode = 0;
+    uint32_t channel = 0;
     std::string voice_name;
     std::string phrase_str;
     std::string english_text;
@@ -149,7 +159,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.4.0 (Dispatch + Heli FR + audio delay sync); ini=" + ini_path.string());
+    write_log("startup v0.5.0 (Dispatch + Heli FR + audio delay sync + audibility filter); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -221,6 +231,16 @@ void script_main() {
     backend.is_scripted_conversation_playing = []() -> bool {
         return g_vh.is_scripted_conversation_playing();
     };
+    backend.is_audible = [cfg](uint8_t route_mask) -> bool {
+        if (!cfg.only_when_audible || !copsub::ScannerHooks::is_emitter_hook_active()) {
+            return true;
+        }
+        bool fe_on = false;
+        bool pos_on = false;
+        read_receiver_states(GetTickCount64(), fe_on, pos_on);
+        return ((route_mask & copsub::kRouteFe) != 0 && fe_on) ||
+               (cfg.include_nearby_npc_radio && (route_mask & copsub::kRoutePos) != 0 && pos_on);
+    };
 
     copsub::SubtitleController subtitles(cfg, std::move(backend));
     std::unordered_map<uintptr_t, PendingSentence> active_sentences;
@@ -274,6 +294,8 @@ void script_main() {
                 d.voice_hash = ev.voice_id;
                 d.sound_hash = ev.sound_hash;
                 d.delay_ms = ev.delay_ms;
+                d.bus_mode = ev.bus_mode;
+                d.channel = ev.channel;
                 d.voice_name = ev.text_b;
                 d.phrase_str = ev.text_a;
                 const auto sit = sound_strings.find(ev.sound_hash);
@@ -316,11 +338,26 @@ void script_main() {
 
                 const std::string en_full = join_english_text(appended);
 
+                const bool feeds_fe = (ev.channel == 0) || (ev.bus_mode == 2);
+                const bool feeds_pos = (ev.channel != 0);
+                const uint8_t route_mask = static_cast<uint8_t>(
+                    (feeds_fe ? copsub::kRouteFe : 0u) |
+                    (feeds_pos ? copsub::kRoutePos : 0u));
+
+                bool live_fe_on = false;
+                bool live_pos_on = false;
+                read_receiver_states(now_ms, live_fe_on, live_pos_on);
+                const bool audible_now =
+                    ((route_mask & copsub::kRouteFe) != 0 && live_fe_on) ||
+                    (cfg.include_nearby_npc_radio && (route_mask & copsub::kRoutePos) != 0 && live_pos_on);
+
                 if (cfg.debug_log) {
                     std::ostringstream ss;
                     ss << "PLAY sentence=0x" << std::hex << std::uppercase << ev.sentence
                        << std::dec << " prev=" << ev.prev_state << " new=" << ev.new_state
                        << " slot=" << ev.slot
+                       << " bus=" << ev.bus_mode << " ch=" << ev.channel
+                       << " fe=" << (live_fe_on ? 1 : 0) << " pos=" << (live_pos_on ? 1 : 0)
                        << " voice=" << copsub::ScannerDictionary::format_hex(role_voice)
                        << "(\"" << voice_name << "\")"
                        << " EN=\"" << en_full << "\""
@@ -369,8 +406,17 @@ void script_main() {
                     line += *translated;
                     if (cfg.debug_log) {
                         write_log("FR=\"" + line + "\" delay=" + std::to_string(predelay_ms) + "ms");
+                        if (cfg.only_when_audible && copsub::ScannerHooks::is_emitter_hook_active() &&
+                            !audible_now && predelay_ms == 0) {
+                            std::ostringstream ss;
+                            ss << "SUPPRESSED_INAUDIBLE bus=" << ev.bus_mode
+                               << " ch=" << ev.channel
+                               << " fe=" << (live_fe_on ? 1 : 0)
+                               << " pos=" << (live_pos_on ? 1 : 0);
+                            write_log(ss.str());
+                        }
                     }
-                    subtitles.submit_delayed(std::move(line), predelay_ms, now_ms);
+                    subtitles.submit_delayed(std::move(line), predelay_ms, now_ms, route_mask);
                 } else {
                     if (cfg.debug_log) {
                         std::ostringstream ss;
@@ -394,7 +440,8 @@ void script_main() {
                                 label = copsub::ScannerDictionary::format_hex(first_ctx);
                             }
                         }
-                        subtitles.submit_delayed(prefix_for_role(cfg, role) + " " + label, predelay_ms, now_ms);
+                        subtitles.submit_delayed(prefix_for_role(cfg, role) + " " + label,
+                                                 predelay_ms, now_ms, route_mask);
                     }
                 }
             } else if (ev.kind == copsub::ScannerEventKind::AllReportsCancelled) {

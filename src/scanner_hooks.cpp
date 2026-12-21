@@ -27,6 +27,8 @@ constexpr const char* kPatResolveSpeechContext =
     "41 57 41 56 56 57 53 48 83 EC 40 4C 89 C7 48 89 D6 48 89 CB 48 8D 4C 24 20 31 D2 45";
 constexpr const char* kPatAppendResolvedPhrase =
     "41 57 41 56 56 57 53 48 81 EC 10 02 00 00 48 83 B9 C8 00 00 00 00 0F 84 28 01 00 00";
+constexpr const char* kPatUpdateScannerEmitter =
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 08 04 00 00 48 8B 41 08 48 89 CE 48 85 C0 0F 84 90";
 
 constexpr size_t kQueueCapacity = 512;
 
@@ -88,20 +90,29 @@ using FnAppendResolvedPhrase = void(__fastcall*)(void* sentence,
                                                  uint64_t sound_hash,
                                                  const void* phrase_info,
                                                  uint32_t delay_ms);
+using FnUpdateScannerEmitter = void(__fastcall*)(void* emitter,
+                                                 void* audio_entity,
+                                                 uint8_t is_player_fe,
+                                                 uint8_t flag);
 
 FnResolvePhrase g_orig_resolve_phrase = nullptr;
 FnStartPlayback g_orig_start_playback = nullptr;
 FnCancelAllReports g_orig_cancel_all = nullptr;
 FnResolveSpeechContext g_orig_resolve_speech_ctx = nullptr;
 FnAppendResolvedPhrase g_orig_append_phrase = nullptr;
+FnUpdateScannerEmitter g_orig_update_scanner_emitter = nullptr;
 
 void* g_target_resolve_phrase = nullptr;
 void* g_target_start_playback = nullptr;
 void* g_target_cancel_all = nullptr;
 void* g_target_resolve_speech_ctx = nullptr;
 void* g_target_append_phrase = nullptr;
+void* g_target_update_emitter = nullptr;
 bool g_mh_initialized = false;
 std::atomic<bool> g_hooks_active{false};
+std::atomic<bool> g_emitter_hook_installed{false};
+std::atomic<uint64_t> g_last_fe_active_ms{0};
+std::atomic<uint64_t> g_last_pos_active_ms{0};
 std::atomic<uintptr_t> g_speech_table_ptr{0};
 std::atomic<uintptr_t> g_heli_table_ptr{0};
 constexpr uintptr_t kHeliTableOffsetFromDispatch = 0x1A8;
@@ -214,6 +225,50 @@ bool safe_read_sentence_fields(void* sentence, uint32_t* out_state, uint32_t* ou
         *out_slot = *reinterpret_cast<const uint32_t*>(base + 0x5C);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool safe_read_sentence_routing(const void* sentence,
+                                uint32_t* out_bus_mode,
+                                uint32_t* out_channel) noexcept {
+    *out_bus_mode = 0;
+    *out_channel = 0;
+    __try {
+        if (sentence == nullptr) return false;
+        const auto* base = static_cast<const uint8_t*>(sentence);
+        *out_bus_mode = *reinterpret_cast<const uint32_t*>(base + 0xB4);
+        *out_channel = *reinterpret_cast<const uint32_t*>(base + 0xC0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_bus_mode = 0;
+        *out_channel = 0;
+        return false;
+    }
+}
+
+// Matches GTA 6 1.0.2.1 handle validity check at 0x144DA31B0
+bool is_sound_handle_valid_raw(const uint8_t* h) noexcept {
+    if ((h[6] & 0x0Fu) == 0x0Fu) return false;
+    if ((*reinterpret_cast<const uint16_t*>(h + 4) & 0x07FFu) == 0x07FFu) return false;
+    if (*reinterpret_cast<const uint32_t*>(h) == 0) return false;
+    return true;
+}
+
+bool safe_read_emitter_handles(const void* emitter,
+                               bool* out_pos_active,
+                               bool* out_fe_active) noexcept {
+    *out_pos_active = false;
+    *out_fe_active = false;
+    __try {
+        if (emitter == nullptr) return false;
+        const auto* base = static_cast<const uint8_t*>(emitter);
+        *out_pos_active = is_sound_handle_valid_raw(base + 0x10);
+        *out_fe_active = is_sound_handle_valid_raw(base + 0x18);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_pos_active = false;
+        *out_fe_active = false;
         return false;
     }
 }
@@ -437,6 +492,7 @@ uint32_t __fastcall hook_start_playback(void* sentence) {
                 ev.prev_state = prev_state;
                 ev.new_state = new_state;
                 ev.slot = new_slot;
+                safe_read_sentence_routing(sentence, &ev.bus_mode, &ev.channel);
                 ev.timestamp_ms = GetTickCount64();
                 g_ring.push(ev);
             }
@@ -504,12 +560,33 @@ void __fastcall hook_append_phrase(void* sentence,
         ev.sentence = reinterpret_cast<uintptr_t>(sentence);
         ev.sound_hash = sound_hash;
         ev.delay_ms = delay_ms;
+        safe_read_sentence_routing(sentence, &ev.bus_mode, &ev.channel);
         safe_read_voice_info(sentence, &ev.voice_id, &ev.node_field18, ev.text_b, sizeof(ev.text_b));
         safe_read_at_string(phrase_info, ev.text_a, sizeof(ev.text_a));
         ev.timestamp_ms = GetTickCount64();
         g_ring.push(ev);
     }
     g_orig_append_phrase(sentence, sound_hash, phrase_info, delay_ms);
+}
+
+void __fastcall hook_update_scanner_emitter(void* emitter,
+                                            void* audio_entity,
+                                            uint8_t is_player_fe,
+                                            uint8_t flag) {
+    g_orig_update_scanner_emitter(emitter, audio_entity, is_player_fe, flag);
+    if (!g_hooks_active.load(std::memory_order_relaxed)) return;
+
+    bool pos_active = false;
+    bool fe_active = false;
+    if (safe_read_emitter_handles(emitter, &pos_active, &fe_active) && (pos_active || fe_active)) {
+        const uint64_t now = GetTickCount64();
+        if (fe_active) {
+            g_last_fe_active_ms.store(now, std::memory_order_relaxed);
+        }
+        if (pos_active) {
+            g_last_pos_active_ms.store(now, std::memory_order_relaxed);
+        }
+    }
 }
 
 bool install_one(void* target, void* detour, void** orig_out) {
@@ -537,6 +614,9 @@ void remove_one(void*& target, void** orig_ptr) {
 HookInstallReport ScannerHooks::install(uintptr_t game_base) {
     HookInstallReport report{};
     g_ring.reset();
+    g_emitter_hook_installed.store(false, std::memory_order_release);
+    g_last_fe_active_ms.store(0, std::memory_order_release);
+    g_last_pos_active_ms.store(0, std::memory_order_release);
     g_speech_table_ptr.store(0, std::memory_order_release);
     g_heli_table_ptr.store(0, std::memory_order_release);
 
@@ -555,12 +635,14 @@ HookInstallReport ScannerHooks::install(uintptr_t game_base) {
     const auto r_cancel = scan_text_section(game_base, kPatCancelAllReports);
     const auto r_ctx = scan_text_section(game_base, kPatResolveSpeechContext);
     const auto r_append = scan_text_section(game_base, kPatAppendResolvedPhrase);
+    const auto r_emitter = scan_text_section(game_base, kPatUpdateScannerEmitter);
 
     report.resolve_phrase_matches = r_resolve.match_count;
     report.start_playback_matches = r_start.match_count;
     report.cancel_all_matches = r_cancel.match_count;
     report.resolve_speech_ctx_matches = r_ctx.match_count;
     report.append_phrase_matches = r_append.match_count;
+    report.update_emitter_matches = r_emitter.match_count;
 
     if (r_resolve.address != 0 && r_resolve.match_count == 1) {
         report.resolve_phrase_rva = r_resolve.address - game_base;
@@ -607,13 +689,23 @@ HookInstallReport ScannerHooks::install(uintptr_t game_base) {
             reinterpret_cast<void**>(&g_orig_append_phrase));
     }
 
+    if (r_emitter.address != 0 && r_emitter.match_count == 1) {
+        report.update_emitter_rva = r_emitter.address - game_base;
+        g_target_update_emitter = reinterpret_cast<void*>(r_emitter.address);
+        report.update_emitter_ok = install_one(
+            g_target_update_emitter,
+            reinterpret_cast<void*>(&hook_update_scanner_emitter),
+            reinterpret_cast<void**>(&g_orig_update_scanner_emitter));
+        g_emitter_hook_installed.store(report.update_emitter_ok, std::memory_order_release);
+    }
+
     g_hooks_active.store(true, std::memory_order_release);
 
-    char buf[384];
+    char buf[512];
     std::snprintf(
         buf, sizeof(buf),
         "ResolvePhrase=%s(0x%llX,n=%d) StartPlayback=%s(0x%llX,n=%d) CancelAll=%s(0x%llX,n=%d) "
-        "ResolveSpeechCtx=%s(0x%llX,n=%d) AppendPhrase=%s(0x%llX,n=%d)",
+        "ResolveSpeechCtx=%s(0x%llX,n=%d) AppendPhrase=%s(0x%llX,n=%d) UpdateEmitter=%s(0x%llX,n=%d)",
         report.resolve_phrase_ok ? "ok" : "FAIL",
         static_cast<unsigned long long>(report.resolve_phrase_rva),
         report.resolve_phrase_matches,
@@ -628,7 +720,10 @@ HookInstallReport ScannerHooks::install(uintptr_t game_base) {
         report.resolve_speech_ctx_matches,
         report.append_phrase_ok ? "ok" : "FAIL",
         static_cast<unsigned long long>(report.append_phrase_rva),
-        report.append_phrase_matches);
+        report.append_phrase_matches,
+        report.update_emitter_ok ? "ok" : "FAIL",
+        static_cast<unsigned long long>(report.update_emitter_rva),
+        report.update_emitter_matches);
     report.summary = buf;
     return report;
 }
@@ -641,7 +736,11 @@ void ScannerHooks::uninstall() {
     remove_one(g_target_cancel_all, reinterpret_cast<void**>(&g_orig_cancel_all));
     remove_one(g_target_resolve_speech_ctx, reinterpret_cast<void**>(&g_orig_resolve_speech_ctx));
     remove_one(g_target_append_phrase, reinterpret_cast<void**>(&g_orig_append_phrase));
+    remove_one(g_target_update_emitter, reinterpret_cast<void**>(&g_orig_update_scanner_emitter));
 
+    g_emitter_hook_installed.store(false, std::memory_order_release);
+    g_last_fe_active_ms.store(0, std::memory_order_release);
+    g_last_pos_active_ms.store(0, std::memory_order_release);
     g_speech_table_ptr.store(0, std::memory_order_release);
     g_heli_table_ptr.store(0, std::memory_order_release);
 
@@ -666,6 +765,18 @@ bool ScannerHooks::has_speech_table() {
 bool ScannerHooks::has_heli_table() {
     if (g_heli_table_ptr.load(std::memory_order_acquire) != 0) return true;
     return g_speech_table_ptr.load(std::memory_order_acquire) != 0;
+}
+
+bool ScannerHooks::is_emitter_hook_active() {
+    return g_emitter_hook_installed.load(std::memory_order_acquire);
+}
+
+uint64_t ScannerHooks::last_fe_active_ms() {
+    return g_last_fe_active_ms.load(std::memory_order_relaxed);
+}
+
+uint64_t ScannerHooks::last_pos_active_ms() {
+    return g_last_pos_active_ms.load(std::memory_order_relaxed);
 }
 
 bool ScannerHooks::dump_speech_table_to_file(const std::filesystem::path& out_path,

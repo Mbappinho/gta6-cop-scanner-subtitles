@@ -83,6 +83,8 @@ void test_config_parsing_and_clamping() {
         min_duration_ms = 100
         max_duration_ms = 50
         ms_per_char = 999
+        only_when_audible = false
+        include_nearby_npc_radio = true
         debug_log = true
         debug_show_unmapped = yes
         unknown_key = ignored
@@ -98,6 +100,8 @@ void test_config_parsing_and_clamping() {
     CHECK(cfg.min_duration_ms == 500);
     CHECK(cfg.max_duration_ms == 500);
     CHECK(cfg.ms_per_char == 200);
+    CHECK(cfg.only_when_audible == false);
+    CHECK(cfg.include_nearby_npc_radio == true);
     CHECK(cfg.debug_log == true);
     CHECK(cfg.debug_show_unmapped == true);
 
@@ -108,6 +112,8 @@ void test_config_parsing_and_clamping() {
     CHECK(def.min_duration_ms == 2500);
     CHECK(def.max_duration_ms == 9000);
     CHECK(def.ms_per_char == 65);
+    CHECK(def.only_when_audible == true);
+    CHECK(def.include_nearby_npc_radio == false);
 
     // Malformed lines do not crash
     const copsub::ModConfig bad = copsub::parse_config_ini("no_equals_here\nmin_duration_ms = notanumber\n=val\n");
@@ -617,6 +623,57 @@ void test_subtitle_controller_delayed_scheduling() {
     CHECK(st.shown[2] == "[Dispatch] Renforts.");
 }
 
+void test_subtitle_controller_audibility_filter() {
+    copsub::ModConfig cfg;
+    FakeBackendState st;
+    bool audible_fe = true;
+    bool audible_pos = false;
+    copsub::SubtitleBackend b = make_fake_backend(st);
+    b.is_audible = [&audible_fe, &audible_pos](uint8_t route_mask) -> bool {
+        return ((route_mask & copsub::kRouteFe) != 0 && audible_fe) ||
+               ((route_mask & copsub::kRoutePos) != 0 && audible_pos);
+    };
+    copsub::SubtitleController ctrl(cfg, std::move(b));
+
+    // Active FE subtitle stays intact when an inaudible immediate line arrives
+    ctrl.submit_delayed("[Dispatch] Audible.", 0, 1000, copsub::kRouteFe);
+    CHECK(st.shown.size() == 1);
+    CHECK(ctrl.active_handle() == 1);
+
+    audible_fe = false;
+    ctrl.submit_delayed("[Dispatch] Inaudible immédiat.", 0, 1200, copsub::kRouteFe);
+    CHECK(st.shown.size() == 1);
+    CHECK(st.cleared.empty());
+    CHECK(ctrl.active_handle() == 1);
+
+    // Delayed line suppressed when route becomes inaudible before show_at_ms
+    ctrl.submit_delayed("[Dispatch] Retardé muet.", 1000, 1500, copsub::kRouteFe);
+    CHECK(ctrl.scheduled_count() == 1);
+    ctrl.tick(2500);
+    CHECK(st.shown.size() == 1);
+    CHECK(ctrl.scheduled_count() == 0);
+
+    // Delayed line displayed when route is audible at show_at_ms
+    ctrl.submit_delayed("[Hélico] Retardé audible.", 1000, 3000, copsub::kRoutePos);
+    audible_pos = true;
+    ctrl.tick(4000);
+    CHECK(st.shown.size() == 2);
+    CHECK(st.shown[1] == "[Hélico] Retardé audible.");
+
+    // Deferred pending line dropped if it becomes inaudible while official dialogue was busy
+    st.conversation_playing = true;
+    st.subtitle_count = 1;
+    audible_fe = true;
+    ctrl.submit_delayed("[Dispatch] En attente.", 0, 5000, copsub::kRouteFe);
+    CHECK(st.shown.size() == 2);
+
+    audible_fe = false;
+    st.conversation_playing = false;
+    st.subtitle_count = 0;
+    ctrl.tick(5500);
+    CHECK(st.shown.size() == 2);
+}
+
 void test_subtitle_controller_expiry_and_replace() {
     copsub::ModConfig cfg;
     FakeBackendState st;
@@ -653,6 +710,7 @@ int main() {
     run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
     run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);
     run_test("subtitle_controller_delayed_scheduling", test_subtitle_controller_delayed_scheduling);
+    run_test("subtitle_controller_audibility_filter", test_subtitle_controller_audibility_filter);
     run_test("subtitle_controller_expiry_and_replace", test_subtitle_controller_expiry_and_replace);
 
     std::cout << "\nSummary: " << (g_tests_run - g_tests_failed) << " passed, " << g_tests_failed << " failed (" << g_tests_run << " tests)\n";

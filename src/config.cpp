@@ -107,6 +107,10 @@ ModConfig parse_config_ini(std::string_view content) {
             cfg.max_duration_ms = parse_int(val, cfg.max_duration_ms);
         } else if (key == "ms_per_char") {
             cfg.ms_per_char = parse_int(val, cfg.ms_per_char);
+        } else if (key == "only_when_audible") {
+            cfg.only_when_audible = parse_bool(val, cfg.only_when_audible);
+        } else if (key == "include_nearby_npc_radio") {
+            cfg.include_nearby_npc_radio = parse_bool(val, cfg.include_nearby_npc_radio);
         } else if (key == "debug_log") {
             cfg.debug_log = parse_bool(val, cfg.debug_log);
         } else if (key == "debug_show_unmapped") {
