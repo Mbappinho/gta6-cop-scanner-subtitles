@@ -1,5 +1,6 @@
 #include "dictionary.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -8,6 +9,41 @@
 namespace copsub {
 
 namespace {
+
+std::string trim_sv(std::string_view sv) {
+    size_t start = 0;
+    while (start < sv.size() &&
+           (sv[start] == ' ' || sv[start] == '\t' || sv[start] == '\r' || sv[start] == '\n')) {
+        ++start;
+    }
+    size_t end = sv.size();
+    while (end > start &&
+           (sv[end - 1] == ' ' || sv[end - 1] == '\t' || sv[end - 1] == '\r' || sv[end - 1] == '\n')) {
+        --end;
+    }
+    return std::string(sv.substr(start, end - start));
+}
+
+std::string to_lower_ascii(std::string_view sv) {
+    std::string out;
+    out.reserve(sv.size());
+    for (unsigned char c : sv) {
+        if (c >= 'A' && c <= 'Z') out.push_back(static_cast<char>(c + ('a' - 'A')));
+        else out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+void replace_all_case_insensitive(std::string& s, std::string_view from_lower, std::string_view to) {
+    if (from_lower.empty()) return;
+    std::string low = to_lower_ascii(s);
+    size_t pos = 0;
+    while ((pos = low.find(from_lower, pos)) != std::string::npos) {
+        s.replace(pos, from_lower.size(), to);
+        low.replace(pos, from_lower.size(), to_lower_ascii(to));
+        pos += to.size();
+    }
+}
 
 void append_utf8(std::string& out, uint32_t cp) {
     if (cp <= 0x7Fu) {
@@ -207,7 +243,6 @@ public:
             pos_ += 4;
             return true;
         }
-        // number
         if (c == '-' || (c >= '0' && c <= '9')) {
             if (c == '-') ++pos_;
             size_t digits = 0;
@@ -300,9 +335,7 @@ std::string normalize_sentence_key(std::string_view raw) {
 }
 
 SpeakerRole parse_role(std::string_view s) {
-    std::string low;
-    low.reserve(s.size());
-    for (char c : s) low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    const std::string low = to_lower_ascii(s);
     if (low == "dispatch") return SpeakerRole::Dispatch;
     if (low == "officer" || low == "police" || low == "unit") return SpeakerRole::Officer;
     if (low == "heli" || low == "helico" || low == "air") return SpeakerRole::Heli;
@@ -322,7 +355,6 @@ std::string cleanup_joined_text(std::string_view raw) {
             }
             continue;
         }
-        // Remove space before . , ) ]
         if ((c == '.' || c == ',' || c == ')' || c == ']') && !out.empty() && out.back() == ' ') {
             out.pop_back();
         }
@@ -338,6 +370,121 @@ std::string cleanup_joined_text(std::string_view raw) {
     return out;
 }
 
+bool compile_template(std::string_view en_pattern,
+                      std::string_view fr_pattern,
+                      CompiledTemplate& out,
+                      std::string* err) {
+    out = CompiledTemplate{};
+    out.fr_pattern = std::string(fr_pattern);
+
+    size_t pos = 0;
+    while (pos <= en_pattern.size()) {
+        const size_t open = en_pattern.find('{', pos);
+        if (open == std::string_view::npos) {
+            std::string lit = to_lower_ascii(en_pattern.substr(pos));
+            out.anchor_len += lit.size();
+            out.literals_lower.push_back(std::move(lit));
+            break;
+        }
+        const size_t close = en_pattern.find('}', open + 1);
+        if (close == std::string_view::npos || close == open + 1) {
+            if (err) *err = "invalid placeholder in template 'en' pattern";
+            return false;
+        }
+        std::string lit = to_lower_ascii(en_pattern.substr(pos, open - pos));
+        out.anchor_len += lit.size();
+        out.literals_lower.push_back(std::move(lit));
+        out.slot_names.push_back(to_lower_ascii(en_pattern.substr(open + 1, close - open - 1)));
+        pos = close + 1;
+    }
+
+    if (out.slot_names.empty()) {
+        if (err) *err = "template 'en' pattern must contain at least one {slot}";
+        return false;
+    }
+    return true;
+}
+
+bool match_template(const CompiledTemplate& tmpl,
+                    std::string_view input_orig,
+                    std::string_view input_low,
+                    std::vector<std::string_view>& captured) {
+    captured.clear();
+    const size_t nslots = tmpl.slot_names.size();
+    const std::string& prefix = tmpl.literals_lower[0];
+    if (input_low.size() < prefix.size() || input_low.substr(0, prefix.size()) != prefix) {
+        return false;
+    }
+
+    size_t cur = prefix.size();
+    for (size_t i = 0; i < nslots; ++i) {
+        const std::string& next_lit = tmpl.literals_lower[i + 1];
+        if (i + 1 == nslots) {
+            // Final slot must end cleanly with final literal
+            if (input_low.size() < cur + next_lit.size()) return false;
+            if (!next_lit.empty()) {
+                const size_t end_pos = input_low.size() - next_lit.size();
+                if (end_pos <= cur) return false;
+                if (input_low.substr(end_pos) != next_lit) return false;
+                captured.push_back(input_orig.substr(cur, end_pos - cur));
+            } else {
+                if (cur >= input_low.size()) return false;
+                captured.push_back(input_orig.substr(cur));
+            }
+            return true;
+        }
+
+        if (next_lit.empty()) return false;
+        const size_t found = input_low.find(next_lit, cur + 1);
+        if (found == std::string_view::npos) return false;
+        captured.push_back(input_orig.substr(cur, found - cur));
+        cur = found + next_lit.size();
+    }
+    return false;
+}
+
+bool is_location_slot(std::string_view slot_name) {
+    return slot_name == "location" || slot_name == "area" || slot_name == "street" ||
+           slot_name == "address" || slot_name == "unit";
+}
+
+std::string substitute_fr_template(std::string_view fr_pattern,
+                                   const std::vector<std::string>& slot_names,
+                                   const std::vector<std::string>& slot_values) {
+    std::string out;
+    out.reserve(fr_pattern.size() + 48);
+
+    size_t pos = 0;
+    while (pos < fr_pattern.size()) {
+        const size_t open = fr_pattern.find('{', pos);
+        if (open == std::string_view::npos) {
+            out.append(fr_pattern.substr(pos));
+            break;
+        }
+        out.append(fr_pattern.substr(pos, open - pos));
+        const size_t close = fr_pattern.find('}', open + 1);
+        if (close == std::string_view::npos) {
+            out.append(fr_pattern.substr(open));
+            break;
+        }
+        const std::string key = to_lower_ascii(fr_pattern.substr(open + 1, close - open - 1));
+        bool replaced = false;
+        for (size_t i = 0; i < slot_names.size(); ++i) {
+            if (slot_names[i] == key) {
+                out.append(slot_values[i]);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            out.append(fr_pattern.substr(open, close - open + 1));
+        }
+        pos = close + 1;
+    }
+
+    return cleanup_joined_text(out);
+}
+
 }  // namespace
 
 std::string ScannerDictionary::format_hex(uint32_t v) {
@@ -350,6 +497,9 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
     std::unordered_map<uint32_t, SpeakerRole> next_voices;
     std::unordered_map<uint32_t, std::string> next_phrases;
     std::unordered_map<std::string, std::string> next_sentences;
+    std::unordered_map<std::string, std::string> next_exact;
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> next_slots;
+    std::vector<CompiledTemplate> next_templates;
 
     JsonCursor cur(json_utf8);
     if (!cur.consume('{', err_out)) return false;
@@ -390,6 +540,93 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
                         err_out)) {
                     return false;
                 }
+            } else if (key == "exact") {
+                if (!cur.parse_string_map(
+                        [&](const std::string& k, const std::string& v) {
+                            const std::string norm = to_lower_ascii(trim_sv(k));
+                            if (!norm.empty()) {
+                                next_exact[norm] = v;
+                            }
+                        },
+                        err_out)) {
+                    return false;
+                }
+            } else if (key == "slots") {
+                if (!cur.consume('{', err_out)) return false;
+                cur.skip_ws();
+                if (cur.peek() != '}') {
+                    for (;;) {
+                        std::string slot_name;
+                        if (!cur.parse_string(slot_name, err_out)) return false;
+                        if (!cur.consume(':', err_out)) return false;
+                        std::unordered_map<std::string, std::string> group;
+                        if (!cur.parse_string_map(
+                                [&](const std::string& ek, const std::string& fv) {
+                                    group[to_lower_ascii(trim_sv(ek))] = fv;
+                                },
+                                err_out)) {
+                            return false;
+                        }
+                        next_slots[to_lower_ascii(trim_sv(slot_name))] = std::move(group);
+                        cur.skip_ws();
+                        if (cur.peek() == ',') {
+                            cur.get();
+                            continue;
+                        }
+                        if (!cur.consume('}', err_out)) return false;
+                        break;
+                    }
+                } else {
+                    cur.get();
+                }
+            } else if (key == "templates") {
+                if (!cur.consume('[', err_out)) return false;
+                cur.skip_ws();
+                if (cur.peek() != ']') {
+                    for (;;) {
+                        std::string en_pat;
+                        std::string fr_pat;
+                        if (!cur.consume('{', err_out)) return false;
+                        cur.skip_ws();
+                        if (cur.peek() != '}') {
+                            for (;;) {
+                                std::string tk;
+                                if (!cur.parse_string(tk, err_out)) return false;
+                                if (!cur.consume(':', err_out)) return false;
+                                if (tk == "en") {
+                                    if (!cur.parse_string(en_pat, err_out)) return false;
+                                } else if (tk == "fr") {
+                                    if (!cur.parse_string(fr_pat, err_out)) return false;
+                                } else {
+                                    if (!cur.skip_value(err_out)) return false;
+                                }
+                                cur.skip_ws();
+                                if (cur.peek() == ',') {
+                                    cur.get();
+                                    continue;
+                                }
+                                if (!cur.consume('}', err_out)) return false;
+                                break;
+                            }
+                        } else {
+                            cur.get();
+                        }
+                        CompiledTemplate ct;
+                        if (!compile_template(en_pat, fr_pat, ct, err_out)) {
+                            return false;
+                        }
+                        next_templates.push_back(std::move(ct));
+                        cur.skip_ws();
+                        if (cur.peek() == ',') {
+                            cur.get();
+                            continue;
+                        }
+                        if (!cur.consume(']', err_out)) return false;
+                        break;
+                    }
+                } else {
+                    cur.get();
+                }
             } else {
                 if (!cur.skip_value(err_out)) return false;
             }
@@ -412,9 +649,18 @@ bool ScannerDictionary::load_from_string(std::string_view json_utf8, std::string
         return false;
     }
 
+    // Sort templates most-specific first (longest literal anchor length)
+    std::stable_sort(next_templates.begin(), next_templates.end(),
+                     [](const CompiledTemplate& a, const CompiledTemplate& b) {
+                         return a.anchor_len > b.anchor_len;
+                     });
+
     voices_ = std::move(next_voices);
     phrases_ = std::move(next_phrases);
     sentences_ = std::move(next_sentences);
+    exact_ = std::move(next_exact);
+    slots_ = std::move(next_slots);
+    templates_ = std::move(next_templates);
     return true;
 }
 
@@ -438,7 +684,6 @@ std::optional<std::string> ScannerDictionary::translate_sentence(
     const std::vector<PhraseEntry>& phrases) const {
     if (phrases.empty()) return std::nullopt;
 
-    // 1. Exact sentence key from non-zero context hashes
     std::string key;
     for (const PhraseEntry& p : phrases) {
         if (p.context_hash == 0) continue;
@@ -452,7 +697,6 @@ std::optional<std::string> ScannerDictionary::translate_sentence(
         }
     }
 
-    // 2. Fragment-by-fragment fallback
     std::string joined;
     bool matched_any = false;
     for (const PhraseEntry& p : phrases) {
@@ -468,6 +712,70 @@ std::optional<std::string> ScannerDictionary::translate_sentence(
     std::string cleaned = cleanup_joined_text(joined);
     if (cleaned.empty()) return std::nullopt;
     return cleaned;
+}
+
+std::optional<std::string> ScannerDictionary::translate_english(std::string_view en_phrase) const {
+    const std::string trimmed = trim_sv(en_phrase);
+    if (trimmed.empty()) return std::nullopt;
+
+    const std::string low = to_lower_ascii(trimmed);
+    const auto eit = exact_.find(low);
+    if (eit != exact_.end() && !eit->second.empty()) {
+        return eit->second;
+    }
+
+    std::vector<std::string_view> captured;
+    std::vector<std::string> values;
+    for (const CompiledTemplate& tmpl : templates_) {
+        if (!match_template(tmpl, trimmed, low, captured)) continue;
+
+        values.clear();
+        values.reserve(captured.size());
+        for (size_t i = 0; i < captured.size(); ++i) {
+            const std::string& slot_name = tmpl.slot_names[i];
+            std::string val = trim_sv(captured[i]);
+            const std::string val_low = to_lower_ascii(val);
+
+            const auto git = slots_.find(slot_name);
+            if (git != slots_.end()) {
+                const auto vit = git->second.find(val_low);
+                if (vit != git->second.end()) {
+                    values.push_back(vit->second);
+                    continue;
+                }
+            }
+
+            if (is_location_slot(slot_name)) {
+                replace_all_case_insensitive(val, " on ", " sur ");
+                replace_all_case_insensitive(val, " and ", " et ");
+            }
+            values.push_back(std::move(val));
+        }
+
+        std::string result = substitute_fr_template(tmpl.fr_pattern, tmpl.slot_names, values);
+        if (!result.empty()) return result;
+    }
+
+    return std::nullopt;
+}
+
+std::optional<std::string> ScannerDictionary::translate_english_list(
+    const std::vector<std::string>& en_phrases) const {
+    std::string joined;
+    size_t non_empty = 0;
+    for (const std::string& p : en_phrases) {
+        const std::string t = trim_sv(p);
+        if (t.empty()) continue;
+        ++non_empty;
+        const auto fr = translate_english(t);
+        if (!fr.has_value()) {
+            return std::nullopt;
+        }
+        if (!joined.empty()) joined.push_back(' ');
+        joined += *fr;
+    }
+    if (non_empty == 0 || joined.empty()) return std::nullopt;
+    return joined;
 }
 
 }  // namespace copsub

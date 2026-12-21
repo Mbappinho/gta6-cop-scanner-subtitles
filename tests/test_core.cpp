@@ -173,6 +173,120 @@ void test_dictionary_lookup_and_roles() {
     CHECK(copsub::ScannerDictionary::format_hex(0x0000ABCDu) == "0x0000ABCD");
 }
 
+void test_dictionary_v2_exact_slots_templates() {
+    const char* json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "voices": {
+            "0x0000E53A": "dispatch",
+            "0x0000E537": "dispatch"
+        },
+        "exact": {
+            "Attention all units.": "Attention à toutes les unités.",
+            "Please be advised.": "Veuillez noter."
+        },
+        "slots": {
+            "crime": {
+                "an armed assault": "une agression armée",
+                "an animal assault": "une attaque d'animal"
+            },
+            "desc": {
+                "athletic": "athlétique",
+                "in their 20s": "dans la vingtaine"
+            }
+        },
+        "templates": [
+            {
+                "en": "Suspect is {desc1}, {desc2}.",
+                "fr": "Le suspect est {desc1}, {desc2}."
+            },
+            {
+                "en": "We appear to have {crime} in {area}.",
+                "fr": "Nous aurions {crime} à {area}."
+            },
+            {
+                "en": "We have calls coming in reporting {crime} near {location}.",
+                "fr": "Plusieurs appels signalent {crime} près de {location}."
+            },
+            {
+                "en": "{unit} have you arrived on scene?",
+                "fr": "{unit}, êtes-vous arrivé sur place ?"
+            },
+            {
+                "en": "We have {crime} in {area}.",
+                "fr": "Court: {crime} à {area}."
+            }
+        ]
+    })";
+    // Also map desc1/desc2 via separate slot groups in test
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(dict.load_from_string(json, &err));
+    CHECK(err.empty());
+    CHECK(dict.exact_count() == 2);
+    CHECK(dict.template_count() == 5);
+    CHECK(dict.slot_group_count() == 2);
+
+    // Case-insensitive exact lookup
+    const auto ex = dict.translate_english("attention all units.");
+    CHECK(ex.has_value());
+    CHECK(*ex == "Attention à toutes les unités.");
+
+    // Specific template wins over shorter overlapping one
+    const auto t1 = dict.translate_english("We appear to have an armed assault in Bayside.");
+    CHECK(t1.has_value());
+    CHECK(*t1 == "Nous aurions une agression armée à Bayside.");
+
+    // Address connector replacement ("on" -> "sur")
+    const auto t2 = dict.translate_english(
+        "We have calls coming in reporting an armed assault near Uncle Jack's Liquor on Velo Fino Dr.");
+    CHECK(t2.has_value());
+    CHECK(*t2 == "Plusieurs appels signalent une agression armée près de Uncle Jack's Liquor sur Velo Fino Dr.");
+
+    // Dynamic callsign preserved
+    const auto t3 = dict.translate_english("8-4-7 have you arrived on scene?");
+    CHECK(t3.has_value());
+    CHECK(*t3 == "8-4-7, êtes-vous arrivé sur place ?");
+
+    // Multi-phrase list: all translated -> joined
+    const auto list_ok = dict.translate_english_list({
+        "Attention all units.",
+        "We appear to have an armed assault in Bayside.",
+    });
+    CHECK(list_ok.has_value());
+    CHECK(*list_ok == "Attention à toutes les unités. Nous aurions une agression armée à Bayside.");
+
+    // Multi-phrase list: one missing -> nullopt
+    const auto list_miss = dict.translate_english_list({
+        "Attention all units.",
+        "Unknown random radio line.",
+    });
+    CHECK(!list_miss.has_value());
+
+    // Malformed templates array fails cleanly
+    copsub::ScannerDictionary bad_dict;
+    CHECK(!bad_dict.load_from_string(R"({"templates":[{"en":"no placeholder","fr":"x"}]})", &err));
+    CHECK(!err.empty());
+}
+
+void test_dictionary_v2_desc_slots() {
+    const char* json = R"({
+        "schema": "cop-scanner-dict.v2",
+        "slots": {
+            "desc1": {"athletic": "athlétique"},
+            "desc2": {"in their 20s": "dans la vingtaine"}
+        },
+        "templates": [
+            {"en": "Suspect is {desc1}, {desc2}.", "fr": "Le suspect est {desc1}, {desc2}."}
+        ]
+    })";
+    copsub::ScannerDictionary dict;
+    std::string err;
+    CHECK(dict.load_from_string(json, &err));
+    const auto res = dict.translate_english("Suspect is athletic, in their 20s.");
+    CHECK(res.has_value());
+    CHECK(*res == "Le suspect est athlétique, dans la vingtaine.");
+}
+
 void test_dictionary_unicode_and_malformed() {
     copsub::ScannerDictionary dict;
     std::string err;
@@ -305,6 +419,8 @@ int main() {
     run_test("sanitizer_utf8_boundary_truncation", test_sanitizer_utf8_boundary_truncation);
     run_test("config_parsing_and_clamping", test_config_parsing_and_clamping);
     run_test("dictionary_lookup_and_roles", test_dictionary_lookup_and_roles);
+    run_test("dictionary_v2_exact_slots_templates", test_dictionary_v2_exact_slots_templates);
+    run_test("dictionary_v2_desc_slots", test_dictionary_v2_desc_slots);
     run_test("dictionary_unicode_and_malformed", test_dictionary_unicode_and_malformed);
     run_test("subtitle_controller_normal_and_cancel", test_subtitle_controller_normal_and_cancel);
     run_test("subtitle_controller_official_priority_and_defer", test_subtitle_controller_official_priority_and_defer);

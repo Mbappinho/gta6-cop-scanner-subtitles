@@ -217,21 +217,81 @@ bool safe_read_sentence_fields(void* sentence, uint32_t* out_state, uint32_t* ou
 }
 
 bool safe_read_table_header(uintptr_t table_ptr,
+                            uint32_t* out_slot_cap,
+                            uintptr_t* out_slot_entries,
                             uint32_t* out_cap,
                             uintptr_t* out_entries) noexcept {
-    *out_cap = 0;
-    *out_entries = 0;
+    if (out_slot_cap) *out_slot_cap = 0;
+    if (out_slot_entries) *out_slot_entries = 0;
+    if (out_cap) *out_cap = 0;
+    if (out_entries) *out_entries = 0;
     if (table_ptr == 0) return false;
     __try {
         const auto* inner = *reinterpret_cast<const uint8_t* const*>(table_ptr);
         if (inner == nullptr) return false;
-        *out_cap = *reinterpret_cast<const uint32_t*>(inner + 0x10);
-        *out_entries = reinterpret_cast<uintptr_t>(
-            *reinterpret_cast<const uint8_t* const*>(inner + 0x18));
+        if (out_slot_cap) *out_slot_cap = *reinterpret_cast<const uint32_t*>(inner + 0x00);
+        if (out_slot_entries) {
+            *out_slot_entries = reinterpret_cast<uintptr_t>(
+                *reinterpret_cast<const uint8_t* const*>(inner + 0x08));
+        }
+        if (out_cap) *out_cap = *reinterpret_cast<const uint32_t*>(inner + 0x10);
+        if (out_entries) {
+            *out_entries = reinterpret_cast<uintptr_t>(
+                *reinterpret_cast<const uint8_t* const*>(inner + 0x18));
+        }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        *out_cap = 0;
-        *out_entries = 0;
+        if (out_slot_cap) *out_slot_cap = 0;
+        if (out_slot_entries) *out_slot_entries = 0;
+        if (out_cap) *out_cap = 0;
+        if (out_entries) *out_entries = 0;
+        return false;
+    }
+}
+
+bool safe_read_slot_entry(uintptr_t slot_ptr,
+                          uint32_t* out_key_hash,
+                          char* out_name,
+                          size_t name_cap,
+                          uint8_t* out_optional,
+                          uint32_t* out_target_hash) noexcept {
+    *out_key_hash = 0;
+    *out_optional = 0;
+    *out_target_hash = 0;
+    if (name_cap > 0) out_name[0] = '\0';
+    if (slot_ptr == 0) return false;
+    __try {
+        const auto* s = reinterpret_cast<const uint8_t*>(slot_ptr);
+        *out_key_hash = *reinterpret_cast<const uint32_t*>(s + 0x00);
+        if (*out_key_hash == 0) return true;
+        safe_read_at_string(s + 0x08, out_name, name_cap);
+        *out_optional = s[0x18];
+        *out_target_hash = *reinterpret_cast<const uint32_t*>(s + 0x20);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *out_key_hash = 0;
+        *out_optional = 0;
+        *out_target_hash = 0;
+        if (name_cap > 0) out_name[0] = '\0';
+        return false;
+    }
+}
+
+bool safe_read_token(uintptr_t token_ptr,
+                     char* out_lit,
+                     size_t lit_cap,
+                     uint32_t* out_slot_ref_hash) noexcept {
+    if (lit_cap > 0) out_lit[0] = '\0';
+    *out_slot_ref_hash = 0;
+    if (token_ptr == 0) return false;
+    __try {
+        const auto* t = reinterpret_cast<const uint8_t*>(token_ptr);
+        safe_read_at_string(t + 0x00, out_lit, lit_cap);
+        *out_slot_ref_hash = *reinterpret_cast<const uint32_t*>(t + 0x10);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (lit_cap > 0) out_lit[0] = '\0';
+        *out_slot_ref_hash = 0;
         return false;
     }
 }
@@ -408,7 +468,7 @@ bool __fastcall hook_resolve_speech_ctx(void* table,
         }
         safe_read_u32(static_cast<const uint32_t*>(query_ctx), &ctx_hash);
         uintptr_t unused_entries = 0;
-        safe_read_table_header(reinterpret_cast<uintptr_t>(table), &table_cap, &unused_entries);
+        safe_read_table_header(reinterpret_cast<uintptr_t>(table), nullptr, nullptr, &table_cap, &unused_entries);
     }
 
     const bool ok = g_orig_resolve_speech_ctx(table, out_sound_hash, out_at_string, query_ctx);
@@ -602,23 +662,63 @@ bool ScannerHooks::dump_speech_table_to_file(const std::filesystem::path& out_pa
     const uintptr_t table_ptr = g_speech_table_ptr.load(std::memory_order_acquire);
     if (table_ptr == 0) return false;
 
+    uint32_t slot_cap = 0;
+    uintptr_t slot_entries_ptr = 0;
     uint32_t cap = 0;
     uintptr_t entries_ptr = 0;
-    if (!safe_read_table_header(table_ptr, &cap, &entries_ptr) || cap == 0 || entries_ptr == 0) {
+    if (!safe_read_table_header(table_ptr, &slot_cap, &slot_entries_ptr, &cap, &entries_ptr) ||
+        cap == 0 || entries_ptr == 0) {
         return false;
     }
     if (cap > 16384) cap = 16384;
+    if (slot_cap > 16384) slot_cap = 16384;
 
     std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
     if (!out) return false;
 
-    out << "{\n  \"schema\": \"speech-scanner-dump.v1\",\n  \"capacity\": " << cap
-        << ",\n  \"entries\": [\n";
+    out << "{\n  \"schema\": \"speech-scanner-dump.v2\",\n  \"capacity\": " << cap
+        << ",\n  \"slot_capacity\": " << slot_cap
+        << ",\n  \"slots_meta\": [\n";
+
+    char name_buf[256]{};
+    char tok_buf[256]{};
+
+    size_t slot_count = 0;
+    if (slot_entries_ptr != 0 && slot_cap > 0) {
+        for (uint32_t i = 0; i < slot_cap; ++i) {
+            uint32_t key_hash = 0;
+            uint8_t optional_flag = 0;
+            uint32_t target_hash = 0;
+            if (!safe_read_slot_entry(slot_entries_ptr + static_cast<size_t>(i) * 0x28,
+                                      &key_hash, name_buf, sizeof(name_buf),
+                                      &optional_flag, &target_hash)) {
+                continue;
+            }
+            if (key_hash == 0) continue;
+
+            if (slot_count > 0) out << ",\n";
+            ++slot_count;
+
+            char key_hex[16];
+            char target_hex[16];
+            std::snprintf(key_hex, sizeof(key_hex), "0x%08X", key_hash);
+            std::snprintf(target_hex, sizeof(target_hex), "0x%08X", target_hash);
+
+            out << "    {\"key_hash\": ";
+            write_json_string(out, key_hex);
+            out << ", \"name\": ";
+            write_json_string(out, name_buf);
+            out << ", \"optional\": " << (optional_flag != 0 ? "true" : "false")
+                << ", \"target_hash\": ";
+            write_json_string(out, target_hex);
+            out << "}";
+        }
+    }
+
+    out << "\n  ],\n  \"entries\": [\n";
 
     size_t entry_count = 0;
     size_t variant_total = 0;
-    char name_buf[256]{};
-    char tok_buf[256]{};
 
     for (uint32_t i = 0; i < cap; ++i) {
         uint32_t key_hash = 0;
@@ -662,10 +762,18 @@ bool ScannerHooks::dump_speech_table_to_file(const std::filesystem::path& out_pa
                     const uint32_t tlim = token_count > 64 ? 64 : token_count;
                     for (uint32_t k = 0; k < tlim; ++k) {
                         if (k > 0) out << ", ";
-                        safe_read_at_string(
-                            reinterpret_cast<const void*>(tokens_ptr + static_cast<size_t>(k) * 0x10),
-                            tok_buf, sizeof(tok_buf));
-                        write_json_string(out, tok_buf);
+                        uint32_t slot_ref_hash = 0;
+                        safe_read_token(tokens_ptr + static_cast<size_t>(k) * 0x18,
+                                        tok_buf, sizeof(tok_buf), &slot_ref_hash);
+                        if (tok_buf[0] != '\0') {
+                            write_json_string(out, tok_buf);
+                        } else if (slot_ref_hash != 0) {
+                            char ref_buf[16];
+                            std::snprintf(ref_buf, sizeof(ref_buf), "@0x%08X", slot_ref_hash);
+                            write_json_string(out, ref_buf);
+                        } else {
+                            write_json_string(out, "");
+                        }
                     }
                 }
                 out << "]";

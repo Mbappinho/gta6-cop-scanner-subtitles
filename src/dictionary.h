@@ -24,6 +24,13 @@ struct PhraseEntry {
     uint32_t flags = 0;
 };
 
+struct CompiledTemplate {
+    std::vector<std::string> literals_lower;  // size == slots.size() + 1
+    std::vector<std::string> slot_names;
+    std::string fr_pattern;
+    size_t anchor_len = 0;
+};
+
 class ScannerDictionary {
 public:
     bool load_from_string(std::string_view json_utf8, std::string* err_out = nullptr);
@@ -32,9 +39,15 @@ public:
     SpeakerRole resolve_role(uint32_t voice_hash) const;
     std::optional<std::string> translate_sentence(const std::vector<PhraseEntry>& phrases) const;
 
+    std::optional<std::string> translate_english(std::string_view en_phrase) const;
+    std::optional<std::string> translate_english_list(const std::vector<std::string>& en_phrases) const;
+
     size_t voice_count() const { return voices_.size(); }
     size_t phrase_count() const { return phrases_.size(); }
     size_t sentence_count() const { return sentences_.size(); }
+    size_t exact_count() const { return exact_.size(); }
+    size_t template_count() const { return templates_.size(); }
+    size_t slot_group_count() const { return slots_.size(); }
 
     static std::string format_hex(uint32_t v);
 
@@ -42,6 +55,11 @@ private:
     std::unordered_map<uint32_t, SpeakerRole> voices_;
     std::unordered_map<uint32_t, std::string> phrases_;
     std::unordered_map<std::string, std::string> sentences_;
+
+    // v2 EN -> FR tables
+    std::unordered_map<std::string, std::string> exact_;
+    std::unordered_map<std::string, std::unordered_map<std::string, std::string>> slots_;
+    std::vector<CompiledTemplate> templates_;
 };
 
 }  // namespace copsub

@@ -149,7 +149,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.1.2 (Milestone 1 dumper); ini=" + ini_path.string());
+    write_log("startup v0.2.0 (Milestone 2A EN->FR); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -164,9 +164,12 @@ void script_main() {
     const auto dict_path = resolve_asset_path(g_plugin_dir, cfg.dictionary_file);
     std::string dict_err;
     if (dict.load_from_file(dict_path, &dict_err)) {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "dictionary loaded: %zu voices, %zu phrases, %zu sentences (%s)",
-                      dict.voice_count(), dict.phrase_count(), dict.sentence_count(), dict_path.string().c_str());
+        char buf[224];
+        std::snprintf(buf, sizeof(buf),
+                      "dictionary loaded: %zu voices, %zu exact, %zu templates, %zu slot groups, %zu phrases, %zu sentences (%s)",
+                      dict.voice_count(), dict.exact_count(), dict.template_count(),
+                      dict.slot_group_count(), dict.phrase_count(), dict.sentence_count(),
+                      dict_path.string().c_str());
         write_log(buf);
     } else {
         write_log("WARN: dictionary load failed (" + dict_path.string() + "): " + dict_err);
@@ -337,7 +340,18 @@ void script_main() {
                     role = role_from_voice_name(voice_name);
                 }
 
-                const auto translated = dict.translate_sentence(phrases);
+                std::vector<std::string> en_phrases;
+                en_phrases.reserve(appended.size());
+                for (const auto& d : appended) {
+                    if (!d.english_text.empty()) {
+                        en_phrases.push_back(d.english_text);
+                    }
+                }
+
+                std::optional<std::string> translated = dict.translate_english_list(en_phrases);
+                if (!translated.has_value()) {
+                    translated = dict.translate_sentence(phrases);
+                }
 
                 if (translated.has_value()) {
                     std::string line;
@@ -348,11 +362,14 @@ void script_main() {
                         }
                     }
                     line += *translated;
+                    if (cfg.debug_log) {
+                        write_log("FR=\"" + line + "\"");
+                    }
                     subtitles.submit(std::move(line), now_ms);
                 } else {
                     if (cfg.debug_log) {
                         std::ostringstream ss;
-                        ss << "[UNMAPPED] count=" << phrases.size();
+                        ss << "[UNMAPPED] EN=\"" << en_full << "\" count=" << phrases.size();
                         for (const auto& p : phrases) {
                             ss << " " << copsub::ScannerDictionary::format_hex(p.context_hash);
                         }

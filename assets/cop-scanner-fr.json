@@ -1,10 +1,211 @@
 {
-  "schema": "cop-scanner-dict.v1",
+  "schema": "cop-scanner-dict.v2",
   "language": "fr",
-  "notes": "Starter dictionary for Milestone 1 live capture. Bulk translations will be generated from audio.rpf in Milestone 2.",
+  "notes": "Starter v2 FR dictionary covering live-captured Cop Scanner lines and templates. Full 422-rule dictionary follows the v2 dump.",
   "voices": {
-    "0x835CDDD7": "dispatch"
+    "0x835CDDD7": "dispatch",
+    "0x0000E53A": "dispatch",
+    "0x0000E537": "dispatch"
   },
+  "exact": {
+    "Attention all units.": "Attention à toutes les unités.",
+    "Please be advised.": "Veuillez noter.",
+    "Dispatching medical.": "Envoi des secours médicaux.",
+    "Suspect may be armed.": "Le suspect pourrait être armé.",
+    "We currently have no suspect description, will update if information comes in.": "Aucune description du suspect pour le moment, mise à jour dès réception d'informations.",
+    "Receiving reports of a homicide in the area, might be our suspect.": "Signalements d'un homicide dans le secteur, ça pourrait être notre suspect.",
+    "They have ditched their mask.": "Le suspect a retiré son masque.",
+    "Suspect no longer wearing a mask.": "Le suspect ne porte plus de masque.",
+    "Suspect has been found covered in dye.": "Le suspect a été repéré couvert de teinture.",
+    "Suspect is now marked with dye.": "Le suspect est maintenant marqué par la teinture.",
+    "Regained tracker signal. Hold for information.": "Signal de la balise récupéré. En attente d'informations.",
+    "All units, tracker signal has been re-established, standby.": "À toutes les unités, signal de balise rétabli, restez en attente.",
+    "Be advised, the suspects have split up.": "Attention, les suspects se sont séparés.",
+    "Pursuing units be advised, the suspects have split up.": "Unités en poursuite, les suspects se sont séparés.",
+    "Please be advised suspect has evaded all responding units.": "Le suspect a échappé à toutes les unités engagées.",
+    "Subject has evaded all responding units.": "L'individu a échappé à toutes les unités engagées.",
+    "Copy, no visual.": "Bien reçu, aucun visuel.",
+    "We have an officer struck by suspect vehicle.": "Un agent a été percuté par le véhicule du suspect.",
+    "We need additional SWAT officers on the scene.": "Renforts SWAT supplémentaires demandés sur place.",
+    "Requesting additional SWAT units to the scene.": "Demande d'unités SWAT supplémentaires sur place.",
+    "All units, we're looking for four suspects, standby for descriptions...": "À toutes les unités, quatre suspects recherchés, en attente des descriptions...",
+    "We have partial descriptions on four suspects, standby...": "Descriptions partielles de quatre suspects, restez en attente...",
+    "Civilians are injured, unclear if there are any fatalities.": "Des civils sont blessés, aucun bilan définitif pour le moment.",
+    "Reports of multiple civilians with gunshot wounds.": "Signalements de plusieurs civils blessés par balle.",
+    "Suspect is a Latina female, covered in high visibility ink from a dye pack.": "La suspecte est une femme latino, couverte d'encre de sécurité.",
+    "Our suspect has tripped a dye pack, all units be on the lookout. She is a Latina female, around 5'5\"": "La suspecte a déclenché une cartouche d'encre, ouvrez l'œil. Femme latino d'environ 1,65 m."
+  },
+  "slots": {
+    "crime": {
+      "an assault": "une agression",
+      "assault": "une agression",
+      "an armed assault": "une agression armée",
+      "armed assault": "une agression armée",
+      "an animal assault": "une attaque d'animal",
+      "animal assault": "une attaque d'animal",
+      "a robbery": "un braquage",
+      "an armed robbery": "un braquage à main armée",
+      "a homicide": "un homicide",
+      "a shooting": "une fusillade",
+      "shots fired": "des coups de feu",
+      "a hit and run": "un délit de fuite",
+      "a theft": "un vol",
+      "a carjacking": "un vol de véhicule",
+      "a kidnapping": "un enlèvement",
+      "trespassing": "une intrusion",
+      "vandalism": "du vandalisme",
+      "disturbing the peace": "un trouble à l'ordre public",
+      "arson": "un incendie criminel",
+      "a mugging": "une agression avec vol"
+    },
+    "desc1": {
+      "a black male": "un homme noir",
+      "a black female": "une femme noire",
+      "a white male": "un homme blanc",
+      "a white female": "une femme blanche",
+      "a caucasian male": "un homme caucasien",
+      "a caucasian female": "une femme caucasienne",
+      "a hispanic male": "un homme hispanique",
+      "a hispanic female": "une femme hispanique",
+      "a latina female": "une femme latino",
+      "a latino male": "un homme latino",
+      "an asian male": "un homme asiatique",
+      "an asian female": "une femme asiatique",
+      "male": "un homme",
+      "female": "une femme",
+      "athletic": "athlétique",
+      "muscular": "musclé",
+      "heavyset": "de forte corpulence",
+      "heavy build": "de forte corpulence",
+      "bigger build": "de forte corpulence",
+      "slim": "mince",
+      "skinny": "maigre",
+      "average build": "de corpulence moyenne",
+      "young": "jeune",
+      "older": "plus âgé",
+      "middle-aged": "d'âge moyen"
+    },
+    "desc2": {
+      "male": "un homme",
+      "female": "une femme",
+      "caucasian male": "homme caucasien",
+      "caucasian female": "femme caucasienne",
+      "black male": "homme noir",
+      "black female": "femme noire",
+      "hispanic male": "homme hispanique",
+      "hispanic female": "femme hispanique",
+      "athletic": "athlétique",
+      "muscular": "musclé",
+      "heavyset": "de forte corpulence",
+      "heavy build": "de forte corpulence",
+      "bigger build": "de forte corpulence",
+      "slim": "mince",
+      "skinny": "maigre",
+      "young": "jeune",
+      "older": "plus âgé",
+      "in their 20s": "dans la vingtaine",
+      "in their 30s": "dans la trentaine",
+      "in their 40s": "dans la quarantaine",
+      "in their 50s": "dans la cinquantaine",
+      "in their 60s": "dans la soixantaine"
+    },
+    "desc3": {
+      "young": "jeune",
+      "older": "plus âgé",
+      "middle-aged": "d'âge moyen",
+      "athletic": "athlétique",
+      "muscular": "musclé",
+      "heavyset": "de forte corpulence",
+      "heavy build": "de forte corpulence",
+      "bigger build": "de forte corpulence",
+      "in their 20s": "dans la vingtaine",
+      "in their 30s": "dans la trentaine",
+      "in their 40s": "dans la quarantaine",
+      "in their 50s": "dans la cinquantaine",
+      "in their 60s": "dans la soixantaine"
+    },
+    "hair": {
+      "black": "noirs",
+      "blonde": "blonds",
+      "long blonde": "blonds longs",
+      "brown": "bruns",
+      "long brown": "bruns longs",
+      "red": "roux",
+      "gray": "gris",
+      "grey": "gris",
+      "dyed": "teints",
+      "short": "courts",
+      "long": "longs",
+      "dark": "foncés"
+    },
+    "clothes": {
+      "a striped tshirt and pants": "un t-shirt rayé et un pantalon",
+      "an orange jumpsuit": "une combinaison orange",
+      "a hoodie": "un sweat à capuche",
+      "a jacket": "une veste",
+      "a t-shirt": "un t-shirt",
+      "a tshirt": "un t-shirt",
+      "a dress": "une robe",
+      "jeans": "un jean",
+      "shorts": "un short",
+      "dark clothing": "des vêtements sombres",
+      "light clothing": "des vêtements clairs"
+    }
+  },
+  "templates": [
+    {
+      "en": "We have calls coming in reporting {crime} near {location}.",
+      "fr": "Plusieurs appels signalent {crime} près de {location}."
+    },
+    {
+      "en": "We are receiving reports of {crime} in {area}.",
+      "fr": "Nous recevons des signalements pour {crime} à {area}."
+    },
+    {
+      "en": "We are receiving reports of {crime} at {area}.",
+      "fr": "Nous recevons des signalements pour {crime} à {area}."
+    },
+    {
+      "en": "We appear to have {crime} in {area}.",
+      "fr": "Nous aurions {crime} à {area}."
+    },
+    {
+      "en": "We appear to have {crime} at {area}.",
+      "fr": "Nous aurions {crime} à {area}."
+    },
+    {
+      "en": "Suspect is {desc1}, {desc2}, {desc3}.",
+      "fr": "Le suspect est {desc1}, {desc2}, {desc3}."
+    },
+    {
+      "en": "Suspect is {desc1}, {desc2}.",
+      "fr": "Le suspect est {desc1}, {desc2}."
+    },
+    {
+      "en": "Suspect is {desc1}.",
+      "fr": "Le suspect est {desc1}."
+    },
+    {
+      "en": "Suspect has {hair} hair.",
+      "fr": "Le suspect a les cheveux {hair}."
+    },
+    {
+      "en": "They're wearing {clothes}.",
+      "fr": "Le suspect porte {clothes}."
+    },
+    {
+      "en": "He's wearing {clothes}.",
+      "fr": "Il porte {clothes}."
+    },
+    {
+      "en": "She's wearing {clothes}.",
+      "fr": "Elle porte {clothes}."
+    },
+    {
+      "en": "{unit} have you arrived on scene?",
+      "fr": "{unit}, êtes-vous arrivé sur place ?"
+    }
+  ],
   "phrases": {},
   "sentences": {}
 }
