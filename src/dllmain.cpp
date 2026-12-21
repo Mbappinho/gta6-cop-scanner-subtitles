@@ -1,6 +1,7 @@
 #include <Windows.h>
 
 #include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +48,35 @@ void write_log(const std::string& msg) {
     out << ts << msg << "\r\n";
 }
 
+std::string format_hex64(uint64_t v) {
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "0x%016llX", static_cast<unsigned long long>(v));
+    return std::string(buf);
+}
+
+std::string to_upper_ascii(std::string_view sv) {
+    std::string out;
+    out.reserve(sv.size());
+    for (char c : sv) {
+        out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    }
+    return out;
+}
+
+copsub::SpeakerRole role_from_voice_name(std::string_view voice_name) {
+    if (voice_name.empty()) return copsub::SpeakerRole::Default;
+    const std::string up = to_upper_ascii(voice_name);
+    if (up.find("DISPATCH") != std::string::npos) return copsub::SpeakerRole::Dispatch;
+    if (up.find("HELI") != std::string::npos || up.find("AIR") != std::string::npos) {
+        return copsub::SpeakerRole::Heli;
+    }
+    if (up.find("COP") != std::string::npos || up.find("OFFICER") != std::string::npos ||
+        up.find("POLICE") != std::string::npos || up.find("SHERIFF") != std::string::npos) {
+        return copsub::SpeakerRole::Officer;
+    }
+    return copsub::SpeakerRole::Default;
+}
+
 std::filesystem::path get_module_dir(HMODULE mod) {
     wchar_t buf[MAX_PATH] = {};
     const DWORD n = GetModuleFileNameW(mod, buf, MAX_PATH);
@@ -75,8 +105,17 @@ const std::string& prefix_for_role(const copsub::ModConfig& cfg, copsub::Speaker
     }
 }
 
+struct AppendedDetail {
+    uint32_t voice_hash = 0;
+    uint64_t sound_hash = 0;
+    uint32_t delay_ms = 0;
+    std::string voice_name;
+    std::string phrase_str;
+};
+
 struct PendingSentence {
     std::vector<copsub::PhraseEntry> phrases;
+    std::vector<AppendedDetail> appended;
     uint64_t last_seen_ms = 0;
 };
 
@@ -94,13 +133,12 @@ void script_main() {
     g_debug_log = cfg.debug_log;
     g_log_path = g_plugin_dir / L"cop-scanner-subtitles.log";
 
-    // Truncate previous session log when debug logging is enabled
     if (g_debug_log) {
         std::lock_guard<std::mutex> lock(g_log_mu);
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v0.1.0 (Milestone 1); ini=" + ini_path.string());
+    write_log("startup v0.1.1 (Milestone 1 probe); ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -123,7 +161,6 @@ void script_main() {
         write_log("WARN: dictionary load failed (" + dict_path.string() + "): " + dict_err);
     }
 
-    // Wait briefly for game image base to be published
     uintptr_t game_base = 0;
     for (int i = 0; i < 60 && !g_stopping.load(std::memory_order_relaxed); ++i) {
         game_base = g_vh.getGameBase ? static_cast<uintptr_t>(g_vh.getGameBase()) : 0;
@@ -173,8 +210,9 @@ void script_main() {
 
     copsub::SubtitleController subtitles(cfg, std::move(backend));
     std::unordered_map<uintptr_t, PendingSentence> active_sentences;
+    std::unordered_map<uint32_t, std::string> ctx_strings;
     std::vector<copsub::ScannerEvent> events;
-    events.reserve(64);
+    events.reserve(128);
     uint64_t last_prune_ms = GetTickCount64();
 
     while (!g_stopping.load(std::memory_order_relaxed)) {
@@ -188,7 +226,19 @@ void script_main() {
         }
 
         for (const auto& ev : events) {
-            if (ev.kind == copsub::ScannerEventKind::PhraseResolved) {
+            if (ev.kind == copsub::ScannerEventKind::SpeechContextResolved) {
+                if (ev.ctx_hash != 0 && ev.text_a[0] != '\0') {
+                    ctx_strings[ev.ctx_hash] = ev.text_a;
+                }
+                if (cfg.debug_log) {
+                    std::ostringstream ss;
+                    ss << "CTX ctx=" << copsub::ScannerDictionary::format_hex(ev.ctx_hash)
+                       << " sound=" << format_hex64(ev.sound_hash)
+                       << " str=\"" << ev.text_a << "\""
+                       << " table_cap=" << ev.table_cap;
+                    write_log(ss.str());
+                }
+            } else if (ev.kind == copsub::ScannerEventKind::PhraseResolved) {
                 auto& entry = active_sentences[ev.sentence];
                 entry.last_seen_ms = ev.timestamp_ms;
                 copsub::PhraseEntry pe{};
@@ -197,34 +247,77 @@ void script_main() {
                 pe.category = ev.ctx_category;
                 pe.flags = ev.node_field4c;
                 entry.phrases.push_back(pe);
+            } else if (ev.kind == copsub::ScannerEventKind::PhraseAppended) {
+                auto& entry = active_sentences[ev.sentence];
+                entry.last_seen_ms = ev.timestamp_ms;
+                AppendedDetail d{};
+                d.voice_hash = ev.voice_id;
+                d.sound_hash = ev.sound_hash;
+                d.delay_ms = ev.delay_ms;
+                d.voice_name = ev.text_b;
+                d.phrase_str = ev.text_a;
+                entry.appended.push_back(std::move(d));
+                if (cfg.debug_log) {
+                    std::ostringstream ss;
+                    ss << "APPEND sentence=0x" << std::hex << std::uppercase << ev.sentence
+                       << std::dec << " voice=" << copsub::ScannerDictionary::format_hex(ev.voice_id)
+                       << "(\"" << ev.text_b << "\")"
+                       << " sound=" << format_hex64(ev.sound_hash)
+                       << " str=\"" << ev.text_a << "\""
+                       << " delay=" << ev.delay_ms;
+                    write_log(ss.str());
+                }
             } else if (ev.kind == copsub::ScannerEventKind::PlaybackStarted) {
                 auto it = active_sentences.find(ev.sentence);
                 std::vector<copsub::PhraseEntry> phrases;
+                std::vector<AppendedDetail> appended;
                 if (it != active_sentences.end()) {
                     phrases = std::move(it->second.phrases);
+                    appended = std::move(it->second.appended);
                     active_sentences.erase(it);
                 }
 
-                // Log full captured sequence for Milestone 1 verification / Milestone 2 mapping
+                // Skip radio beep / squelch SFX (no resolved or appended speech phrases)
+                if (phrases.empty() && appended.empty()) {
+                    continue;
+                }
+
+                uint32_t role_voice = 0;
+                std::string voice_name;
+                if (!appended.empty()) {
+                    role_voice = appended.front().voice_hash;
+                    voice_name = appended.front().voice_name;
+                } else if (!phrases.empty()) {
+                    role_voice = phrases.front().voice_hash;
+                }
+
                 if (cfg.debug_log) {
                     std::ostringstream ss;
                     ss << "PLAY sentence=0x" << std::hex << std::uppercase << ev.sentence
                        << std::dec << " prev=" << ev.prev_state << " new=" << ev.new_state
-                       << " slot=" << ev.slot << " phrases=[";
+                       << " slot=" << ev.slot
+                       << " voice=" << copsub::ScannerDictionary::format_hex(role_voice)
+                       << "(\"" << voice_name << "\") phrases=[";
                     for (size_t i = 0; i < phrases.size(); ++i) {
                         if (i > 0) ss << ", ";
                         const auto& p = phrases[i];
-                        ss << "{voice=" << copsub::ScannerDictionary::format_hex(p.voice_hash)
-                           << " ctx=" << copsub::ScannerDictionary::format_hex(p.context_hash)
-                           << " cat=" << copsub::ScannerDictionary::format_hex(p.category)
+                        ss << "{ctx=" << copsub::ScannerDictionary::format_hex(p.context_hash);
+                        const auto sit = ctx_strings.find(p.context_hash);
+                        if (sit != ctx_strings.end()) {
+                            ss << "(\"" << sit->second << "\")";
+                        }
+                        ss << " cat=" << copsub::ScannerDictionary::format_hex(p.category)
                            << " f4c=" << copsub::ScannerDictionary::format_hex(p.flags) << "}";
                     }
                     ss << "]";
                     write_log(ss.str());
                 }
 
-                const uint32_t role_voice = !phrases.empty() ? phrases.front().voice_hash : 0;
-                const copsub::SpeakerRole role = dict.resolve_role(role_voice);
+                copsub::SpeakerRole role = dict.resolve_role(role_voice);
+                if (role == copsub::SpeakerRole::Default) {
+                    role = role_from_voice_name(voice_name);
+                }
+
                 const auto translated = dict.translate_sentence(phrases);
 
                 if (translated.has_value()) {
@@ -246,12 +339,20 @@ void script_main() {
                         }
                         write_log(ss.str());
                     }
-                    if (cfg.debug_show_unmapped && !phrases.empty()) {
-                        const uint32_t first_ctx = phrases.front().context_hash;
-                        subtitles.submit(
-                            prefix_for_role(cfg, role) + " (non traduit: " +
-                                copsub::ScannerDictionary::format_hex(first_ctx) + ")",
-                            now_ms);
+                    if (cfg.debug_show_unmapped && (!phrases.empty() || !appended.empty())) {
+                        std::string label;
+                        if (!appended.empty() && !appended.front().phrase_str.empty()) {
+                            label = appended.front().phrase_str;
+                        } else if (!phrases.empty()) {
+                            const uint32_t first_ctx = phrases.front().context_hash;
+                            const auto sit = ctx_strings.find(first_ctx);
+                            if (sit != ctx_strings.end() && !sit->second.empty()) {
+                                label = sit->second;
+                            } else {
+                                label = copsub::ScannerDictionary::format_hex(first_ctx);
+                            }
+                        }
+                        subtitles.submit(prefix_for_role(cfg, role) + " " + label, now_ms);
                     }
                 }
             } else if (ev.kind == copsub::ScannerEventKind::AllReportsCancelled) {
@@ -265,7 +366,6 @@ void script_main() {
 
         subtitles.tick(now_ms);
 
-        // Periodic eviction of stale unresolved sentences (>30s)
         if (now_ms - last_prune_ms >= 5000) {
             last_prune_ms = now_ms;
             for (auto it = active_sentences.begin(); it != active_sentences.end();) {

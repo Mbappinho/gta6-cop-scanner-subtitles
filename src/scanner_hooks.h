@@ -10,11 +10,14 @@ enum class ScannerEventKind : uint8_t {
     PhraseResolved,
     PlaybackStarted,
     AllReportsCancelled,
+    SpeechContextResolved,
+    PhraseAppended,
 };
 
 struct ScannerEvent {
     ScannerEventKind kind = ScannerEventKind::AllReportsCancelled;
     uintptr_t sentence = 0;
+    uint64_t sound_hash = 0;
     uint32_t voice_id = 0;
     uint32_t node_field18 = 0;
     uint32_t node_field4c = 0;
@@ -23,7 +26,11 @@ struct ScannerEvent {
     uint32_t prev_state = 0;
     uint32_t new_state = 0;
     uint32_t slot = 0;
+    uint32_t delay_ms = 0;
+    uint32_t table_cap = 0;
     uint64_t timestamp_ms = 0;
+    char text_a[96]{};  // resolved context/phrase string
+    char text_b[64]{};  // voice name string
 };
 
 struct HookInstallReport {
@@ -31,12 +38,18 @@ struct HookInstallReport {
     bool resolve_phrase_ok = false;
     bool start_playback_ok = false;
     bool cancel_all_ok = false;
+    bool resolve_speech_ctx_ok = false;
+    bool append_phrase_ok = false;
     uintptr_t resolve_phrase_rva = 0;
     uintptr_t start_playback_rva = 0;
     uintptr_t cancel_all_rva = 0;
+    uintptr_t resolve_speech_ctx_rva = 0;
+    uintptr_t append_phrase_rva = 0;
     int resolve_phrase_matches = 0;
     int start_playback_matches = 0;
     int cancel_all_matches = 0;
+    int resolve_speech_ctx_matches = 0;
+    int append_phrase_matches = 0;
     uint32_t dropped_events = 0;
     std::string summary;
 };
