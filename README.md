@@ -95,6 +95,7 @@ You do **not** need to reverse-engineer the game or dump anything — read **[TR
 |----------|------|--------|------------|
 | English | `en` | ✅ Official (passthrough) | `assets/cop-scanner-en.json` |
 | French | `fr` | ✅ Official (100%) | `assets/cop-scanner-fr.json` |
+| Chinese (Simplified) | `zh-cn` | ✅ Community (100%) | `assets/cop-scanner-zh-cn.json` |
 | *Your language?* | `xx` | 🤝 PR welcome! | See [TRANSLATING.md](TRANSLATING.md) |
 
 ---
