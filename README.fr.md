@@ -18,7 +18,7 @@
 
 Après la mission *Unwanted Attention*, GTA 6 débloque l'application **Cop Scanner** sur le téléphone : une radio police en direct (interventions, descriptions des suspects, véhicules recherchés, poursuites en hélicoptère). Le jeu de base n'affiche **aucun sous-titre** pour ces communications.
 
-**Cop Scanner Subtitles** lit les transcriptions exactes directement dans la RAM du jeu (sans OCR, sans Whisper/STT, sans overlay externe) et les affiche proprement dans la **barre de sous-titres native en bas de l'écran** — disponible en **Français** et en **Anglais**, avec des outils simples pour ajouter d'autres langues.
+**Cop Scanner Subtitles** lit les transcriptions exactes directement dans la RAM du jeu (sans OCR, sans Whisper/STT, sans overlay externe) et les affiche proprement dans la **barre de sous-titres native en bas de l'écran** — disponible en **Français**, en **Anglais** et en **Chinois simplifié** (communautaire), avec des outils simples pour ajouter d'autres langues.
 
 ## Fonctionnalités
 
@@ -38,10 +38,11 @@ Choisissez l'édition correspondant à votre langue sur la page **[Releases](htt
 
 | Édition | Archive à télécharger | Dictionnaire | Couverture |
 |---------|----------------------|--------------|------------|
-| 🇫🇷 **Français (`FR`)** | `cop-scanner-subtitles-v1.0.0-FR.zip` | `cop-scanner-fr.json` | 100 % — Dispatch, Commentary & VCPD Helicopter (`695` exact, `1 742` modèles, `91` groupes / `1 580` valeurs) |
-| 🇬🇧 **Anglais (`EN`)** | `cop-scanner-subtitles-v1.0.0-EN.zip` | `cop-scanner-en.json` (`passthrough: true`) | 100 % — affiche directement les transcriptions anglaises exactes en RAM |
+| 🇫🇷 **Français (`FR`)** | `cop-scanner-subtitles-v1.0.1-FR.zip` | `cop-scanner-fr.json` | 100 % — Dispatch, Commentary & VCPD Helicopter (`695` exact, `1 742` modèles, `91` groupes / `1 580` valeurs) |
+| 🇬🇧 **Anglais (`EN`)** | `cop-scanner-subtitles-v1.0.1-EN.zip` | `cop-scanner-en.json` (`passthrough: true`) | 100 % — affiche directement les transcriptions anglaises exactes en RAM |
+| 🇨🇳 **Chinois simplifié (`ZH-CN`)** | `cop-scanner-subtitles-v1.0.1-ZH-CN.zip` | `cop-scanner-zh-cn.json` | 100 % — Traduction communautaire par [@MsorryTang](https://github.com/MsorryTang) (`695` exact, `1 742` modèles, `91` groupes / `1 580` valeurs ; nécessite la langue/police chinoise en jeu) |
 
-> **Les deux éditions partagent exactement le même `.asi`** — seuls le fichier de config (`cop-scanner-subtitles.ini`) et le dictionnaire JSON changent.
+> **Toutes les éditions partagent exactement le même `.asi`** — seuls le fichier de config (`cop-scanner-subtitles.ini`) et le dictionnaire JSON changent.
 
 ---
 
@@ -54,10 +55,10 @@ Choisissez l'édition correspondant à votre langue sur la page **[Releases](htt
 
 ## Installation
 
-1. Téléchargez `cop-scanner-subtitles-v1.0.0-FR.zip` (ou `-EN.zip`) depuis la page **[Releases](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**.
+1. Téléchargez `cop-scanner-subtitles-v1.0.1-FR.zip`, `-EN.zip` ou `-ZH-CN.zip` depuis la page **[Releases](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**.
 2. Extrayez ces **3 fichiers** dans le dossier plugins de VODKA (en général `%LOCALAPPDATA%\VODKA\plugins\`) :
    - `cop-scanner-subtitles.asi`
-   - `cop-scanner-fr.json` *(ou `cop-scanner-en.json`)*
+   - `cop-scanner-fr.json` *(ou `cop-scanner-en.json` / `cop-scanner-zh-cn.json`)*
    - `cop-scanner-subtitles.ini`
 3. Lancez GTA 6 et activez l'application **Cop Scanner** sur votre téléphone.
 
@@ -78,7 +79,7 @@ Pour désinstaller, supprimez simplement ces 3 fichiers de `VODKA\plugins\`.
 | `dictionary_file` | `cop-scanner-fr.json` / `cop-scanner-en.json` | Nom ou chemin absolu du dictionnaire JSON |
 | `min_duration_ms` | `2500` | Durée minimale d'affichage (ms) |
 | `max_duration_ms` | `9000` | Durée maximale d'affichage (ms) |
-| `ms_per_char` | `65` | Temps ajouté par caractère UTF-8 (ms) |
+| `ms_per_char` | `65` (`130` pour `zh-cn`) | Temps ajouté par caractère UTF-8 (ms) |
 | `only_when_audible` | `true` | N'affiche que lorsque le canal audio joueur (`ScannerFE`) est actif |
 | `include_nearby_npc_radio` | `false` | Inclut aussi les radios spatialisées des PNJ / patrouilles proches (`ScannerPos`) |
 | `debug_log` | `false` | Écrit les événements et diagnostics dans `cop-scanner-subtitles.log` |

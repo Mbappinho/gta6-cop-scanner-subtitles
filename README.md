@@ -18,7 +18,7 @@
 
 After the *Unwanted Attention* story mission, GTA 6 unlocks the **Cop Scanner** phone app — a live police radio broadcasting dispatch calls, suspect descriptions, vehicle sightings, and helicopter pursuits. However, the base game does **not** display subtitles for those transmissions.
 
-**Cop Scanner Subtitles** reads the game's live expanded transcripts directly from RAM (no OCR, no Whisper/STT, no external overlay) and displays them cleanly in the **native bottom subtitle bar** — available in both **English** and **French**, with simple JSON tooling to add any other language.
+**Cop Scanner Subtitles** reads the game's live expanded transcripts directly from RAM (no OCR, no Whisper/STT, no external overlay) and displays them cleanly in the **native bottom subtitle bar** — available in **English**, **French**, and **Simplified Chinese** (community), with simple JSON tooling to add any other language.
 
 ## Features
 
@@ -38,10 +38,11 @@ Pick the edition matching your language from the **[Releases page](https://githu
 
 | Edition | Download Archive | Dictionary | Coverage |
 |---------|-----------------|------------|----------|
-| 🇬🇧 **English (`EN`)** | `cop-scanner-subtitles-v1.0.0-EN.zip` | `cop-scanner-en.json` (`passthrough: true`) | 100% — displays the game's live RAM transcripts verbatim |
-| 🇫🇷 **French (`FR`)** | `cop-scanner-subtitles-v1.0.0-FR.zip` | `cop-scanner-fr.json` | 100% — Dispatch, Commentary & VCPD Helicopter (`695` exact, `1,742` templates, `91` slot groups / `1,580` values) |
+| 🇬🇧 **English (`EN`)** | `cop-scanner-subtitles-v1.0.1-EN.zip` | `cop-scanner-en.json` (`passthrough: true`) | 100% — displays the game's live RAM transcripts verbatim |
+| 🇫🇷 **French (`FR`)** | `cop-scanner-subtitles-v1.0.1-FR.zip` | `cop-scanner-fr.json` | 100% — Dispatch, Commentary & VCPD Helicopter (`695` exact, `1,742` templates, `91` slot groups / `1,580` values) |
+| 🇨🇳 **Chinese (Simplified, `ZH-CN`)** | `cop-scanner-subtitles-v1.0.1-ZH-CN.zip` | `cop-scanner-zh-cn.json` | 100% — Community translation by [@MsorryTang](https://github.com/MsorryTang) (`695` exact, `1,742` templates, `91` slot groups / `1,580` values; requires Chinese game font/language) |
 
-> **Both editions share the exact same `.asi` binary** — only the config (`cop-scanner-subtitles.ini`) and JSON dictionary differ.
+> **All editions share the exact same `.asi` binary** — only the config (`cop-scanner-subtitles.ini`) and JSON dictionary differ.
 
 ---
 
@@ -54,10 +55,10 @@ Pick the edition matching your language from the **[Releases page](https://githu
 
 ## Installation
 
-1. Download either `cop-scanner-subtitles-v1.0.0-EN.zip` or `cop-scanner-subtitles-v1.0.0-FR.zip` from **[Releases](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**.
+1. Download `cop-scanner-subtitles-v1.0.1-EN.zip`, `-FR.zip`, or `-ZH-CN.zip` from **[Releases](https://github.com/Mbappinho/gta6-cop-scanner-subtitles/releases/latest)**.
 2. Extract these **3 files** into your VODKA plugins folder (usually `%LOCALAPPDATA%\VODKA\plugins\`):
    - `cop-scanner-subtitles.asi`
-   - `cop-scanner-en.json` *(or `cop-scanner-fr.json`)*
+   - `cop-scanner-en.json` *(or `cop-scanner-fr.json` / `cop-scanner-zh-cn.json`)*
    - `cop-scanner-subtitles.ini`
 3. Launch GTA 6 and open the **Cop Scanner** app on your phone.
 
@@ -78,7 +79,7 @@ To uninstall, simply delete those 3 files from `VODKA\plugins\`.
 | `dictionary_file` | `cop-scanner-en.json` / `cop-scanner-fr.json` | Dictionary filename or absolute path |
 | `min_duration_ms` | `2500` | Minimum subtitle display duration (ms) |
 | `max_duration_ms` | `9000` | Maximum subtitle display duration (ms) |
-| `ms_per_char` | `65` | Extra duration added per UTF-8 codepoint (ms) |
+| `ms_per_char` | `65` (`130` for `zh-cn`) | Extra duration added per UTF-8 codepoint (ms) |
 | `only_when_audible` | `true` | Only display subtitles when the player radio channel (`ScannerFE`) is active |
 | `include_nearby_npc_radio` | `false` | Also display spatialized nearby NPC / cruiser radios (`ScannerPos`) |
 | `debug_log` | `false` | Write captured events and diagnostics to `cop-scanner-subtitles.log` |
