@@ -2617,7 +2617,7 @@
     },
     {
       "en": "All units be advised, our {crime suspect} has been spotted {in area}.",
-      "fr": "全体单位注意，我们的{crime suspect}已被发现于{in area}。"
+      "fr": "全体单位注意，{in area}发现我们的{crime suspect}。"
     },
     {
       "en": "All units be advised, suspect's vehicle has been located but {suspect pronoun is} still at large.",
@@ -3117,7 +3117,7 @@
     },
     {
       "en": "Civilian sighting reported, {suspect} last seen {in area}.",
-      "fr": "接到平民目击报告，{suspect}最后出现于{in area}。"
+      "fr": "接到平民目击报告，{suspect}最后{in area}出现。"
     },
     {
       "en": "Clarify your last, {unit name}. Need more detail.",
@@ -3421,7 +3421,7 @@
     },
     {
       "en": "For units just coming on, our suspect is {a ethnicity presenting gender}, last seen {in area}.",
-      "fr": "刚介入的单位请注意，我们的嫌疑人是{a ethnicity presenting gender}，最后出现于{in area}。"
+      "fr": "刚介入的单位请注意，我们的嫌疑人是{a ethnicity presenting gender}，最后{in area}出现。"
     },
     {
       "en": "Getting a lot of calls from {area}. That area's usually a dead zone.",
@@ -3845,7 +3845,7 @@
     },
     {
       "en": "Nearby units, our {crime suspect} has been spotted {in area}.",
-      "fr": "附近单位，我们的{crime suspect}已被发现于{in area}。"
+      "fr": "附近单位，{in area}发现我们的{crime suspect}。"
     },
     {
       "en": "Nearby units, we're receiving reports of an incident at a military checkpoint {in area}.",
@@ -4281,7 +4281,7 @@
     },
     {
       "en": "Requesting Air Support {in area}.",
-      "fr": "请求空中支援前往{in area}。"
+      "fr": "{in area}请求空中支援。"
     },
     {
       "en": "Requesting all available units to {area}.",
@@ -4289,7 +4289,7 @@
     },
     {
       "en": "Requesting APC reinforcements to form a roadblock {in area}.",
-      "fr": "请求 APC 增援在{in area}设置路障。"
+      "fr": "请求 APC 增援，{in area}设置路障。"
     },
     {
       "en": "Requesting immediate assistance {in area}, we have multiple officers down, {suspect} still at large.",
@@ -4313,7 +4313,7 @@
     },
     {
       "en": "Requesting SWAT support {in area}.",
-      "fr": "请求 SWAT 支援前往{in area}。"
+      "fr": "{in area}请求 SWAT 支援。"
     },
     {
       "en": "Requesting tactical units to an ongoing incident {in area}.",
@@ -4321,7 +4321,7 @@
     },
     {
       "en": "Responding units have lost all visual on suspect. They are still at large {in area}.",
-      "fr": "赶赴单位已完全失去嫌疑人目视。他们仍在{in area}在逃。"
+      "fr": "赶赴单位已完全失去嫌疑人目视。他们仍{in area}在逃。"
     },
     {
       "en": "Responding units use caution, our {suspect} may be armed.",
@@ -4389,7 +4389,7 @@
     },
     {
       "en": "Security cams picked up our {suspect} {at location}. Will broadcast a description when we have it.",
-      "fr": "监控摄像头在{at location}拍到我们的{suspect}。取得描述后会播报。"
+      "fr": "监控摄像头{at location}拍到我们的{suspect}。取得描述后会播报。"
     },
     {
       "en": "Seems our {suspect is} laying low, no reported activity.",
@@ -4449,7 +4449,7 @@
     },
     {
       "en": "Stolen police cruiser just turned up {in area}. {suspect} ditched it.",
-      "fr": "一辆被盗警车刚出现在{in area}。{suspect}把它丢弃了。"
+      "fr": "一辆被盗警车刚{in area}出现。{suspect}把它丢弃了。"
     },
     {
       "en": "Stun gun deployed on {suspect}.",
@@ -4573,7 +4573,7 @@
     },
     {
       "en": "Suspect on the move, now {in area}.",
-      "fr": "嫌疑人正在移动，现位于{in area}。"
+      "fr": "嫌疑人正在移动，现在{in area}。"
     },
     {
       "en": "Suspect reported entering {area}.",
@@ -5249,7 +5249,7 @@
     },
     {
       "en": "Unknown {suspect} still at large, last seen {in area}. Units, be on the lookout.",
-      "fr": "不明{suspect}仍在逃，最后出现于{in area}。各单位请留意。"
+      "fr": "不明{suspect}仍在逃，最后{in area}出现。各单位请留意。"
     },
     {
       "en": "Update on our suspect, they are now driving {a road vehicle class}.",
@@ -5277,7 +5277,7 @@
     },
     {
       "en": "Update, we have located a stolen police cruiser {in area}.",
-      "fr": "更新，我们在{in area}找到一辆被盗警车。"
+      "fr": "更新，我们{in area}找到一辆被盗警车。"
     },
     {
       "en": "Update, we're now receiving reports that the {suspect has} also committed {an additional crime}.",
@@ -5461,7 +5461,7 @@
     },
     {
       "en": "We have a possible {crime suspect} {in area}.",
-      "fr": "我们在{in area}发现可能的{crime suspect}。"
+      "fr": "我们{in area}发现可能的{crime suspect}。"
     },
     {
       "en": "We have a report from {automated alarm}.",
@@ -5477,7 +5477,7 @@
     },
     {
       "en": "We have a suspect spotting {in area}. Responding units, use caution, only one suspect located, additional suspect still at large.",
-      "fr": "我们在{in area}发现嫌疑人。赶赴单位注意，只找到一名嫌疑人，另一名仍在逃。"
+      "fr": "我们{in area}发现嫌疑人。赶赴单位注意，只找到一名嫌疑人，另一名仍在逃。"
     },
     {
       "en": "We have a {police unit} officer down.",
@@ -5841,15 +5841,15 @@
     },
     {
       "en": "Witness reports have our {crime suspect} last seen {in area}.",
-      "fr": "目击者报告我们的{crime suspect}最后出现于{in area}。"
+      "fr": "目击者报告我们的{crime suspect}最后{in area}出现。"
     },
     {
       "en": "Witness reports last seeing our {suspect} {in area}.",
-      "fr": "目击者报告最后在{in area}看到我们的{suspect}。"
+      "fr": "目击者报告最后{in area}看到我们的{suspect}。"
     },
     {
       "en": "Witness reports put our {suspect} {in area}, nearby units, prepare to assist in search.",
-      "fr": "目击者称我们的{suspect}在{in area}，附近单位准备协助搜索。"
+      "fr": "目击者称我们的{suspect}目前{in area}，附近单位准备协助搜索。"
     },
     {
       "en": "{additional suspect is} {a ethnicity presenting gender}.",
@@ -6545,7 +6545,7 @@
     },
     {
       "en": "{suspect has} been spotted {in area}. Nearby units, please respond.",
-      "fr": "{suspect has}被发现在{in area}。附近单位请赶赴。"
+      "fr": "{suspect has}确认{in area}出现。附近单位请赶赴。"
     },
     {
       "en": "{suspect has} breached the bank vault.",
@@ -8985,11 +8985,11 @@
     },
     {
       "en": "{suspect} last seen {in area}, nearby units, prepare to assist.",
-      "fr": "{suspect}最后出现于{in area}，附近单位准备协助。"
+      "fr": "{suspect}最后{in area}出现，附近单位准备协助。"
     },
     {
       "en": "{suspect} last seen {in area}, requesting additional units to the area.",
-      "fr": "{suspect}最后出现于{in area}，请求增派单位前往该区域。"
+      "fr": "{suspect}最后{in area}出现，请求增派单位前往该区域。"
     },
     {
       "en": "{suspect} last spotted near {area}.",
@@ -9105,7 +9105,7 @@
     },
     {
       "en": "{suspect} picked up on CCTV {at location}. We'll have {suspect dependent possessive pronoun} description to you shortly.",
-      "fr": "{suspect}在{at location}被 CCTV 拍到。我们将很快提供{suspect dependent possessive pronoun}特征描述。"
+      "fr": "CCTV {at location}拍到{suspect}。我们将很快提供{suspect dependent possessive pronoun}特征描述。"
     },
     {
       "en": "{suspect} popped up on CCTV, we'll have {suspect dependent possessive pronoun} description out shortly.",
@@ -9133,7 +9133,7 @@
     },
     {
       "en": "{suspect} sighting {in area}.",
-      "fr": "{suspect}目击于{in area}。"
+      "fr": "{in area}发现{suspect}。"
     },
     {
       "en": "{suspect} spotted at Mile Zero Military Base.",
@@ -9173,7 +9173,7 @@
     },
     {
       "en": "{suspect} spotted on CCTV {at location}. Standby for description.",
-      "fr": "{suspect}在{at location}被 CCTV 拍到。等待描述。"
+      "fr": "CCTV {at location}拍到{suspect}。等待描述。"
     },
     {
       "en": "{suspect} spotted trespassing in a restricted area.",
@@ -9181,7 +9181,7 @@
     },
     {
       "en": "{suspect} spotted {in area}.",
-      "fr": "{suspect}被发现在{in area}。"
+      "fr": "{in area}发现{suspect}。"
     },
     {
       "en": "{suspect} spotted, repeat, {suspect} spotted.",
