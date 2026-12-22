@@ -7,7 +7,7 @@ namespace copsub {
 
 namespace {
 
-constexpr uint64_t kHashIsAnyScriptedConversationPlaying = 0x6BB86CE0A5ECA795ULL;
+constexpr uint64_t kHashIsCutscenePlaying = 0x5729033625EDA6F2ULL;
 
 template <typename T>
 T resolve_export(HMODULE mod, const char* name) {
@@ -113,9 +113,9 @@ bool ViceHookApi::ready_for_subtitles() const {
     return hudSubtitle != nullptr && hudSubtitleClear != nullptr && hudSubtitleCount != nullptr;
 }
 
-bool ViceHookApi::is_scripted_conversation_playing() const {
+bool ViceHookApi::is_cutscene_playing() const {
     if (!nativeInit || !nativeCall) return false;
-    return call_native_bool_noargs(*this, kHashIsAnyScriptedConversationPlaying);
+    return call_native_bool_noargs(*this, kHashIsCutscenePlaying);
 }
 
 PatternScanResult scan_memory_seh(uintptr_t start,

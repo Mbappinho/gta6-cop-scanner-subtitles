@@ -49,7 +49,7 @@ Follow these rules so the C++ matcher and GTA 6 subtitle bar stay bug-free:
 1. **Keep every `{placeholder}` name verbatim.**
    - Do **not** translate or alter placeholder names (`{area}`, `{direction}`, `{a weapon class}`, etc.).
    - Every placeholder present in `"en"` must appear in your translated string.
-   - If two placeholders sit next to each other, separate them with a space (`} {`), never `}{`.
+   - Adjacent placeholders (`}{`) are allowed in target translations (useful for CJK languages without spaces). Only `"en"` patterns require a space separator.
 2. **No ASCII control characters** (`\n`, `\r`, `\t`, or characters `< 0x20` / `0x7F`). Keep every entry on a single line.
 3. **Always save as UTF-8** (without mangling accents, Cyrillic, CJK, etc.).
 4. **Keep radio codes & proper nouns verbatim** — e.g. `10-4`, `10-80`, `SWAT`, `VCIA`, `Bayside`, `Vice-Dale County`, `7-2-4`.
@@ -93,7 +93,7 @@ The validator checks:
 - Valid `language`, `voices`, and `location_rules` keys
 - 100% coverage of `exact`, `templates`, and `slots`
 - Zero empty strings or ASCII control characters
-- Exact `{placeholder}` parity on every template and no adjacent `}{`
+- Exact `{placeholder}` parity on every template
 
 ---
 
@@ -109,6 +109,7 @@ The validator checks:
    ```
 3. Launch GTA 6, trigger Dispatch & Helicopter radio calls via the **Cop Scanner** app, and verify:
    - Accents and special characters display cleanly in the bottom subtitle bar.
+   - *(Non-Latin scripts such as CJK or Cyrillic: make sure GTA 6's game language is set accordingly so the matching font library is loaded — otherwise the default EFIGS font displays `□□□`.)*
    - Dynamic places, vehicles, and directions sound natural.
    - No `[UNMAPPED]` lines appear in `%LOCALAPPDATA%\VODKA\plugins\cop-scanner-subtitles.log`.
 4. Set `debug_log = false` when done (and leave `debug_log = false` in `assets/es/cop-scanner-subtitles.ini`).

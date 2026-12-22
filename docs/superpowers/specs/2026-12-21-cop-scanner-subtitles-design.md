@@ -50,7 +50,7 @@ This project builds a standalone, lightweight, offline French subtitle mod dedic
   - `StartPlayback` (`rva 0x364940`): captures transition to playing state (`5`, with fallback `4`) and slot index at `sentence + 0x5C`.
   - `CancelAllReports` (`rva 0x23FC580`): cancels pending and active scanner subtitle handle safely.
 - **Official Subtitle Priority:**
-  - Checks `AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING` (`0x6BB86CE0A5ECA795`) and `hudSubtitleCount()`.
+  - Checks `ANIMSCENE::_IS_CUTSCENE_PLAYING` (`0x5729033625EDA6F2`) and `hudSubtitleCount()` (replaced `AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING`, which triggered open-world false positives on ambient unsubtitled conversations).
   - If official dialogue or an external subtitle is active, the scanner subtitle is deferred (2.5 s TTL) rather than overwriting it; if a scripted conversation starts while our subtitle is showing, our handle is cleared immediately.
 - **UTF-8 Safety:**
   - `ViceHook::hudSubtitle` rejects lengths `== 0` or `> 511`, bytes `< 0x20`, `0x7F`, and C1 controls (`0xC2 0x80..0x9F`). All text passes through `sanitize_subtitle_utf8` (max 510 bytes, UTF-8 codepoint-boundary truncation).

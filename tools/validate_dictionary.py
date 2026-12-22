@@ -170,8 +170,6 @@ def validate(dict_path: Path, allow_partial: bool) -> int:
             if fr_val.strip():
                 if has_ctrl(fr_val):
                     errors.append(f"Control character in template {en_norm!r}")
-                if "}{" in fr_val:
-                    errors.append(f"Adjacent '}}{{' placeholders in template {en_norm!r} -> {fr_val!r}")
                 en_slots = {p.lower() for p in PLACEHOLDER_RE.findall(en_norm)}
                 fr_slots = {p.lower() for p in PLACEHOLDER_RE.findall(fr_val)}
                 if en_slots != fr_slots:

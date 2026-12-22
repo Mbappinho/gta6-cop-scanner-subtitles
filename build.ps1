@@ -2,9 +2,9 @@
     [switch]$Install,
     [switch]$ForceConfig,
     [switch]$Package,
-    [ValidateSet("fr", "en")]
+    [ValidateSet("fr", "en", "zh-cn")]
     [string]$Lang = "fr",
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.0.1",
     [string]$VodkaPluginsDir = "C:\Users\kaoth\AppData\Local\VODKA\plugins"
 )
 
@@ -74,7 +74,7 @@ if ($Install) {
 }
 
 if ($Package) {
-    Write-Host "=== Packaging v$Version (EN + FR) ===" -ForegroundColor Cyan
+    Write-Host "=== Packaging v$Version (EN + FR + ZH-CN) ===" -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 
     $InstallText = @{
@@ -120,9 +120,30 @@ Notes :
 - Les radios PNJ lointaines sont filtrées par défaut (only_when_audible = true).
 - Pour contribuer une autre langue, consultez TRANSLATING.md sur GitHub.
 "@
+        "zh-cn" = @"
+GTA 6 Cop Scanner Subtitles v$Version (简体中文版)
+=================================================
+
+环境要求：
+- GTA 6 (1.0.2.1)，运行于 VODKA + VISE 0.9.0
+
+安装步骤：
+1. 将以下 3 个文件复制到 VODKA 的 plugins 目录
+   （通常位于 %LOCALAPPDATA%\VODKA\plugins\）：
+   - cop-scanner-subtitles.asi
+   - cop-scanner-zh-cn.json
+   - cop-scanner-subtitles.ini
+2. 启动 GTA 6，并在手机中打开 Cop Scanner 应用。
+
+说明：
+- 完整简体中文词典（Dispatch、Commentary 与 VCPD Helicopter）。
+- 必须将 GTA 6 游戏语言设为中文以加载 CJK 字体包，否则 EFIGS 字体会显示方块（□□□）。
+- 过场动画与活动中的官方字幕始终优先。
+- 默认过滤听不见的远处 NPC 警用无线电（only_when_audible = true）。
+"@
     }
 
-    foreach ($Edition in @("en", "fr")) {
+    foreach ($Edition in @("en", "fr", "zh-cn")) {
         $Tag = $Edition.ToUpper()
         $Stage = Join-Path $BuildDir "pkg_$Edition"
         $ZipPath = Join-Path $DistDir "cop-scanner-subtitles-v$Version-$Tag.zip"

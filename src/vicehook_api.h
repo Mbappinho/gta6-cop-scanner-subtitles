@@ -44,7 +44,7 @@ struct ViceHookApi {
 
     bool load();
     bool ready_for_subtitles() const;
-    bool is_scripted_conversation_playing() const;
+    bool is_cutscene_playing() const;
 };
 
 struct PatternScanResult {

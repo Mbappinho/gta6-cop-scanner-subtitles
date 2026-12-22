@@ -26,7 +26,7 @@ After the *Unwanted Attention* story mission, GTA 6 unlocks the **Cop Scanner** 
 - **100% offline & zero audio latency** — hooks GTA 6's `SpeechScanner` engine directly in RAM (no speech-to-text, no internet, no background processes).
 - **Audio-synced timing** — respects RAGE's per-phrase `delay_ms` pre-delay (`audSoundInitParams + 0xF8`) so subtitles appear right when the voice starts speaking.
 - **Audibility filter (no phantom subtitles)** — hooks `UpdateScannerEmitter` to monitor `ScannerFE` (player radio) vs `ScannerPos` (distant NPC cruiser radios) so you never see subtitles for distant police chatter you cannot hear.
-- **Mission dialogue always wins** — automatically yields to official scripted conversations and clears its own subtitle the instant a cutscene or mission line starts.
+- **Mission dialogue always wins** — yields during cutscenes (`ANIMSCENE::_IS_CUTSCENE_PLAYING`) and whenever another HUD subtitle is active (`hudSubtitleCount()`), avoiding false positives from ambient open-world conversations.
 - **Minimal footprint** — single standalone C++20 `.asi` plugin (static CRT `/MT`) depending **only on `KERNEL32.dll`**.
 - **Community translation ready** — external UTF-8 JSON dictionaries (`cop-scanner-dict.v2`) with custom preposition rules (`location_rules`) and CLI bootstrap/validation scripts.
 
@@ -98,6 +98,8 @@ You do **not** need to reverse-engineer the game or dump anything — read **[TR
 | Chinese (Simplified) | `zh-cn` | ✅ Community (100%) | `assets/cop-scanner-zh-cn.json` |
 | *Your language?* | `xx` | 🤝 PR welcome! | See [TRANSLATING.md](TRANSLATING.md) |
 
+> **Note for non-Latin / CJK scripts (e.g. `zh-cn`):** GTA 6 must run in a matching game language so the CJK font pack is loaded. With the default EFIGS font library (`gfxfontlib_efigs.gfx`), CJK characters render as squares (`□□□`).
+
 ---
 
 ## Building from Source
@@ -116,11 +118,12 @@ You do **not** need to reverse-engineer the game or dump anything — read **[TR
 # Build, test, and install a specific edition into VODKA\plugins\
 .\build.ps1 -Install -Lang en
 .\build.ps1 -Install -Lang fr
+.\build.ps1 -Install -Lang zh-cn
 
 # Also overwrite an existing cop-scanner-subtitles.ini
 .\build.ps1 -Install -Lang fr -ForceConfig
 
-# Build and generate both release zips in dist\
+# Build and generate release zips (EN, FR, ZH-CN) in dist\
 .\build.ps1 -Package
 ```
 

@@ -26,7 +26,7 @@ Après la mission *Unwanted Attention*, GTA 6 débloque l'application **Cop Scan
 - **100 % hors ligne & zéro latence** — lit directement le moteur `SpeechScanner` de GTA 6 en mémoire (aucune reconnaissance vocale, aucune connexion réseau).
 - **Synchronisation audio exacte** — respecte le pré-délai `delay_ms` de chaque phrase (`audSoundInitParams + 0xF8`) pour afficher le texte au moment précis où la voix commence.
 - **Filtre d'audibilité (zéro sous-titre fantôme)** — hook `UpdateScannerEmitter` pour distinguer `ScannerFE` (radio joueur) de `ScannerPos` (radios 3D des patrouilles PNJ lointaines) : fini les sous-titres de dialogues que vous n'entendez pas.
-- **Priorité aux dialogues de mission** — ne recouvre jamais un sous-titre officiel et efface immédiatement le sien dès qu'une cinématique ou un dialogue scénarisé démarre.
+- **Priorité aux dialogues de mission** — s'efface pendant les cinématiques (`ANIMSCENE::_IS_CUTSCENE_PLAYING`) et dès qu'un autre sous-titre HUD est actif (`hudSubtitleCount()`), sans faux positifs liés aux conversations d'ambiance en monde ouvert.
 - **Plugin ultra-léger** — un seul fichier `.asi` C++20 autonome (CRT statique `/MT`) qui ne dépend **que de `KERNEL32.dll`**.
 - **Prêt pour les traductions communautaires** — dictionnaires JSON UTF-8 externes (`cop-scanner-dict.v2`) avec règles de prépositions personnalisables (`location_rules`) et scripts CLI de création / validation.
 
@@ -98,6 +98,8 @@ Aucun dump du jeu ni reverse engineering n'est nécessaire : consultez **[TRANSL
 | Chinois simplifié | `zh-cn` | ✅ Communautaire (100 %) | `assets/cop-scanner-zh-cn.json` |
 | *Votre langue ?* | `xx` | 🤝 PR bienvenue ! | Voir [TRANSLATING.md](TRANSLATING.md) |
 
+> **Note pour les écritures non latines / CJK (ex. `zh-cn`) :** GTA 6 doit tourner dans une langue de jeu correspondante pour charger la police CJK. Avec la police EFIGS par défaut (`gfxfontlib_efigs.gfx`), les idéogrammes s'affichent sous forme de carrés (`□□□`).
+
 ---
 
 ## Compiler depuis les sources
@@ -116,11 +118,12 @@ Aucun dump du jeu ni reverse engineering n'est nécessaire : consultez **[TRANSL
 # Compiler, tester et installer une édition dans VODKA\plugins\
 .\build.ps1 -Install -Lang fr
 .\build.ps1 -Install -Lang en
+.\build.ps1 -Install -Lang zh-cn
 
 # Écraser aussi un fichier cop-scanner-subtitles.ini déjà existant
 .\build.ps1 -Install -Lang fr -ForceConfig
 
-# Compiler et créer les deux archives de release dans dist\
+# Compiler et créer les archives de release (EN, FR, ZH-CN) dans dist\
 .\build.ps1 -Package
 ```
 

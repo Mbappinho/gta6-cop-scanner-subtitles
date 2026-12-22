@@ -159,7 +159,7 @@ void script_main() {
         std::ofstream reset(g_log_path, std::ios::trunc | std::ios::binary);
     }
 
-    write_log("startup v1.0.0; ini=" + ini_path.string());
+    write_log("startup v1.0.1; ini=" + ini_path.string());
 
     if (!cfg.enabled) {
         write_log("disabled via cop-scanner-subtitles.ini (enabled=false)");
@@ -221,16 +221,45 @@ void script_main() {
 
     copsub::SubtitleBackend backend;
     backend.show_subtitle = [](const char* text, int32_t duration_ms) -> uint32_t {
-        return g_vh.hudSubtitle ? g_vh.hudSubtitle(text, duration_ms) : 0;
+        const uint32_t handle = g_vh.hudSubtitle ? g_vh.hudSubtitle(text, duration_ms) : 0;
+        if (g_debug_log) {
+            write_log("HUD_SHOW handle=" + std::to_string(handle) +
+                      " dur=" + std::to_string(duration_ms) +
+                      "ms text=\"" + (text ? text : "") + "\"");
+        }
+        return handle;
     };
     backend.clear_subtitle = [](uint32_t handle) -> int {
-        return g_vh.hudSubtitleClear ? g_vh.hudSubtitleClear(handle) : 0;
+        const int ret = g_vh.hudSubtitleClear ? g_vh.hudSubtitleClear(handle) : 0;
+        if (g_debug_log) {
+            write_log("HUD_CLEAR handle=" + std::to_string(handle) +
+                      " ret=" + std::to_string(ret));
+        }
+        return ret;
     };
     backend.get_subtitle_count = []() -> int {
-        return g_vh.hudSubtitleCount ? g_vh.hudSubtitleCount() : 0;
+        const int count = g_vh.hudSubtitleCount ? g_vh.hudSubtitleCount() : 0;
+        if (g_debug_log && count > 0) {
+            static uint64_t last_log_ms = 0;
+            const uint64_t t = GetTickCount64();
+            if (last_log_ms == 0 || (t - last_log_ms) >= 1000) {
+                last_log_ms = t;
+                write_log("HUD_COUNT=" + std::to_string(count));
+            }
+        }
+        return count;
     };
     backend.is_scripted_conversation_playing = []() -> bool {
-        return g_vh.is_scripted_conversation_playing();
+        const bool busy = g_vh.is_cutscene_playing();
+        if (g_debug_log && busy) {
+            static uint64_t last_log_ms = 0;
+            const uint64_t t = GetTickCount64();
+            if (last_log_ms == 0 || (t - last_log_ms) >= 1000) {
+                last_log_ms = t;
+                write_log("OFFICIAL_BUSY cutscene=1");
+            }
+        }
+        return busy;
     };
     backend.is_audible = [cfg](uint8_t route_mask) -> bool {
         if (!cfg.only_when_audible || !copsub::ScannerHooks::is_emitter_hook_active()) {
@@ -239,8 +268,15 @@ void script_main() {
         bool fe_on = false;
         bool pos_on = false;
         read_receiver_states(GetTickCount64(), fe_on, pos_on);
-        return ((route_mask & copsub::kRouteFe) != 0 && fe_on) ||
-               (cfg.include_nearby_npc_radio && (route_mask & copsub::kRoutePos) != 0 && pos_on);
+        const bool audible =
+            ((route_mask & copsub::kRouteFe) != 0 && fe_on) ||
+            (cfg.include_nearby_npc_radio && (route_mask & copsub::kRoutePos) != 0 && pos_on);
+        if (g_debug_log && !audible) {
+            write_log("AUDIBLE_BLOCK route=" + std::to_string(route_mask) +
+                      " fe=" + (fe_on ? "1" : "0") +
+                      " pos=" + (pos_on ? "1" : "0"));
+        }
+        return audible;
     };
 
     copsub::SubtitleController subtitles(cfg, std::move(backend));
